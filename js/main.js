@@ -90,7 +90,8 @@ const firePit = {
   r: CONFIG.firePit.r,
   hp: CONFIG.firePit.maxHp,
   maxHp: CONFIG.firePit.maxHp,
-  smoking: false
+  smoking: false,
+  emberTimer: 0
 };
 
 const hero = {
@@ -99,12 +100,16 @@ const hero = {
   vx: 0,
   vy: 0,
   size: CONFIG.hero.size,
+  hp: CONFIG.hero.maxHp,
+  maxHp: CONFIG.hero.maxHp,
   accel: CONFIG.hero.accel,
   aimX: scene.width * 0.5,
   aimY: 0,
   dashCd: 0,
   dashActive: 0,
-  teaBuff: 0
+  invulnTimer: 0,
+  vigourTimer: 0,
+  tripleShotTimer: 0
 };
 
 let state = "start";
@@ -115,11 +120,17 @@ let comboTimer = 0;
 let wave = 1;
 let waveTimer = 0;
 let spawnTimer = 0;
-let teaTimer = CONFIG.waves.teaInterval;
+let foodTimer = 8;
+let boostTimer = 13;
 
-let blizzardTimer = 18;
-let blizzardPhase = "normal"; // normal | calm | gust
-let windX = -30;
+// Ивенты: Время чаепития и погодные события (ветер по/против движения, снегопад, холодный фронт)
+let teaEventCooldown = CONFIG.waves.teaEventInterval;
+let teaTimeTimer = 0;
+
+let weatherCooldown = CONFIG.waves.weatherEventInterval;
+let weatherTimer = 0;
+let weatherMode = "none"; // none | wind | snowfall | cold
+let windDir = { x: 0, y: 0 };
 
 let shakeTime = 0;
 let shakePower = 0;
@@ -127,26 +138,26 @@ let bannerText = "";
 let bannerTimer = 0;
 
 let snowWalls = [];
-let puddles = [];
 let iceZones = [];
 let snowballs = [];
 let decoys = [];
 let mice = [];
+let foodItems = [];
+let boostItems = [];
 let particles = [];
 let snowflakes = [];
-let teaBonus = null;
 
-for (let i = 0; i < 75; i++) {
+for (let i = 0; i < 80; i++) {
   snowflakes.push({
     x: Math.random() * scene.width,
     y: Math.random() * scene.height,
     r: 1.5 + Math.random() * 2.5,
-    vx: -25 - Math.random() * 35,
-    vy: 35 + Math.random() * 55
+    baseVx: -22 - Math.random() * 25,
+    baseVy: 35 + Math.random() * 50
   });
 }
 
-function showBanner(text, duration = 2.4) {
+function showBanner(text, duration = 2.6) {
   bannerText = text;
   bannerTimer = duration;
 }
@@ -175,7 +186,61 @@ function spawnBurst(x, y, color, count = 10, speed = 130) {
 function addScore(basePoints) {
   score += basePoints * combo;
   combo = Math.min(5, +(combo + 0.25).toFixed(2));
-  comboTimer = 4.0;
+  comboTimer = 4.2;
+}
+
+// Возвращает множитель ветра для объекта со скоростью (vx, vy):
+// > 1 — движение по ветру (ускорение), < 1 — против ветра (замедление)
+function getWindFactor(vx, vy) {
+  if (weatherMode !== "wind") return 1;
+  const speed = Math.hypot(vx, vy);
+  if (speed < 1) return 1;
+  const dot = (vx / speed) * windDir.x + (vy / speed) * windDir.y; // от -1 до +1
+  return 1 + dot * 0.36; // от 0.64 (против ветра) до 1.36 (по ветру)
+}
+
+function startTeaTimeEvent() {
+  const t = TEXTS[currentLang];
+  teaTimeTimer = CONFIG.waves.teaEventDuration;
+  teaEventCooldown = CONFIG.waves.teaEventInterval;
+  showBanner(t.teaTimeStart, 2.8);
+  playTone(660, 0.22, "triangle", 0.08);
+
+  // Выкладываем угощения на поле, чтобы герой мог спокойно собрать их пока мыши ждут
+  for (let i = 0; i < 3; i++) {
+    spawnFood();
+  }
+}
+
+function startWeatherEvent() {
+  const t = TEXTS[currentLang];
+  weatherTimer = CONFIG.waves.weatherEventDuration;
+  weatherCooldown = CONFIG.waves.weatherEventInterval;
+
+  const roll = Math.random();
+  if (roll < 0.52) {
+    weatherMode = "wind";
+    const dirs = [
+      { x: 1, y: 0, msg: t.windRight },
+      { x: -1, y: 0, msg: t.windLeft },
+      { x: 0, y: 1, msg: t.windDown },
+      { x: 0, y: -1, msg: t.windUp }
+    ];
+    const picked = dirs[Math.floor(Math.random() * dirs.length)];
+    windDir = { x: picked.x, y: picked.y };
+    showBanner(picked.msg, 2.8);
+    playTone(210, 0.25, "sine", 0.07);
+  } else if (roll < 0.78) {
+    weatherMode = "snowfall";
+    windDir = { x: -0.35, y: 0.94 };
+    showBanner(t.snowfallStart, 2.6);
+    playTone(520, 0.2, "triangle", 0.07);
+  } else {
+    weatherMode = "cold";
+    windDir = { x: -0.25, y: 0.96 };
+    showBanner(t.coldFrontStart, 2.6);
+    playTone(390, 0.22, "sine", 0.07);
+  }
 }
 
 function buildSnowWall(x, y) {
@@ -198,12 +263,7 @@ function buildSnowWall(x, y) {
   playTone(520, 0.08, "triangle", 0.07);
 }
 
-function launchSnowball() {
-  if (snowResource < CONFIG.snow.ballCost) return;
-  const angle = Math.atan2(hero.aimY - hero.y, hero.aimX - hero.x);
-  const speedMult = hero.teaBuff > 0 ? 1.25 : 1;
-  snowResource -= CONFIG.snow.ballCost;
-
+function createSingleBall(angle, speedMult) {
   snowballs.push({
     x: hero.x + Math.cos(angle) * 20,
     y: hero.y + Math.sin(angle) * 20,
@@ -216,6 +276,21 @@ function launchSnowball() {
     bounces: 0,
     slingshotCooldown: 0
   });
+}
+
+function launchSnowball() {
+  if (snowResource < CONFIG.snow.ballCost) return;
+  const baseAngle = Math.atan2(hero.aimY - hero.y, hero.aimX - hero.x);
+  const speedMult = hero.vigourTimer > 0 ? 1.25 : 1;
+  snowResource -= CONFIG.snow.ballCost;
+
+  if (hero.tripleShotTimer > 0) {
+    createSingleBall(baseAngle - 0.22, speedMult);
+    createSingleBall(baseAngle, speedMult);
+    createSingleBall(baseAngle + 0.22, speedMult);
+  } else {
+    createSingleBall(baseAngle, speedMult);
+  }
   playTone(300, 0.14, "sine", 0.09);
 }
 
@@ -226,11 +301,15 @@ function triggerDash() {
     ? Math.atan2(dy, dx)
     : Math.atan2(hero.aimY - hero.y, hero.aimX - hero.x);
 
+  const dirX = Math.cos(angle);
+  const dirY = Math.sin(angle);
   const iceBoost = isOnIce(hero.x, hero.y) ? 1.35 : 1;
-  hero.vx = Math.cos(angle) * CONFIG.hero.dashSpeed * iceBoost;
-  hero.vy = Math.sin(angle) * CONFIG.hero.dashSpeed * iceBoost;
-  hero.dashCd = hero.teaBuff > 0 ? CONFIG.hero.dashCooldown * 0.65 : CONFIG.hero.dashCooldown;
-  hero.dashActive = 0.25;
+  const windBoost = getWindFactor(dirX, dirY);
+
+  hero.vx = dirX * CONFIG.hero.dashSpeed * iceBoost * windBoost;
+  hero.vy = dirY * CONFIG.hero.dashSpeed * iceBoost * windBoost;
+  hero.dashCd = hero.vigourTimer > 0 ? CONFIG.hero.dashCooldown * 0.65 : CONFIG.hero.dashCooldown;
+  hero.dashActive = 0.26;
   spawnBurst(hero.x, hero.y, "#7dd3fc", 10, 120);
   playTone(620, 0.12, "sine", 0.08);
 }
@@ -295,8 +374,32 @@ Input.init(scene, {
   }
 });
 
-function spawnMouse(isBoss = false, forcedSide = null) {
-  const side = forcedSide !== null ? forcedSide : Math.floor(Math.random() * 4);
+function spawnFood() {
+  const types = ["baursak", "gingerbread", "mandarin"];
+  const kind = types[Math.floor(Math.random() * types.length)];
+  foodItems.push({
+    x: 110 + Math.random() * (scene.width - 220),
+    y: 95 + Math.random() * (scene.height - 190),
+    r: 15,
+    kind,
+    life: 18
+  });
+}
+
+function spawnBoost() {
+  const types = ["triple", "vortex", "ember"];
+  const kind = types[Math.floor(Math.random() * types.length)];
+  boostItems.push({
+    x: 110 + Math.random() * (scene.width - 220),
+    y: 95 + Math.random() * (scene.height - 190),
+    r: 16,
+    kind,
+    life: 16
+  });
+}
+
+function spawnMouse(isBoss = false) {
+  const side = Math.floor(Math.random() * 4);
   let x = 0;
   let y = 0;
   if (side === 0) { x = Math.random() * scene.width; y = -20; }
@@ -304,40 +407,60 @@ function spawnMouse(isBoss = false, forcedSide = null) {
   if (side === 2) { x = Math.random() * scene.width; y = scene.height + 20; }
   if (side === 3) { x = -20; y = Math.random() * scene.height; }
 
-  const roll = Math.random();
-  const hasTorch = !isBoss && wave >= 2 && roll < 0.32;
-  const isFlanker = !isBoss && !hasTorch && roll < 0.62;
+  let type = "normal";
+  if (isBoss) {
+    type = "boss";
+  } else {
+    const r = Math.random();
+    if (wave >= 2 && r < 0.22) type = "torch";
+    else if (wave >= 2 && r < 0.42) type = "jumper";
+    else if (wave >= 3 && r < 0.60) type = "drummer";
+    else if (wave >= 3 && r < 0.76) type = "shield";
+  }
+
+  const waveScale = 1 + (wave - 1) * 0.08;
+  const stats = {
+    normal:  { r: 13, hp: 26 * waveScale, speed: 54 + Math.min(28, wave * 2.5) },
+    torch:   { r: 13, hp: 36 * waveScale, speed: 58 + Math.min(24, wave * 2) },
+    jumper:  { r: 11, hp: 22 * waveScale, speed: 66 + Math.min(28, wave * 2.5) },
+    drummer: { r: 14, hp: 34 * waveScale, speed: 46 + Math.min(20, wave * 1.8) },
+    shield:  { r: 15, hp: 48 * waveScale, speed: 44 + Math.min(18, wave * 1.6) },
+    boss:    { r: 30, hp: 280 + wave * 45, speed: 36 }
+  }[type];
 
   mice.push({
     x,
     y,
     vx: 0,
     vy: 0,
-    r: isBoss ? 30 : (isFlanker ? 11 : 13),
-    hp: isBoss ? 320 : (hasTorch ? 38 : 26),
-    maxHp: isBoss ? 320 : (hasTorch ? 38 : 26),
-    speed: isBoss ? 36 : (isFlanker ? 68 + wave * 3 : 52 + wave * 4),
-    hasTorch,
-    isFlanker,
-    flankDir: Math.random() < 0.5 ? -1 : 1,
-    isBoss,
+    type,
+    r: stats.r,
+    hp: stats.hp,
+    maxHp: stats.hp,
+    speed: stats.speed,
+    facing: 0,
+    jumpCd: 2.2 + Math.random() * 1.5,
     stunTimer: 0,
     bossOrder: "normal",
-    bossOrderTimer: 9,
-    scatterAngle: 0
+    bossOrderTimer: 9
   });
 }
 
 function resetGame() {
   firePit.hp = firePit.maxHp;
   firePit.smoking = false;
+  firePit.emberTimer = 0;
+
   hero.x = scene.width * 0.5;
   hero.y = scene.height * 0.5 + 110;
   hero.vx = 0;
   hero.vy = 0;
+  hero.hp = hero.maxHp;
   hero.dashCd = 0;
   hero.dashActive = 0;
-  hero.teaBuff = 0;
+  hero.invulnTimer = 0;
+  hero.vigourTimer = 0;
+  hero.tripleShotTimer = 0;
 
   snowResource = CONFIG.snow.startResource;
   score = 0;
@@ -346,12 +469,16 @@ function resetGame() {
   wave = 1;
   waveTimer = 0;
   spawnTimer = 1.0;
-  teaTimer = 13;
-  teaBonus = null;
+  foodTimer = 7;
+  boostTimer = 12;
 
-  blizzardTimer = 16;
-  blizzardPhase = "normal";
-  windX = -30;
+  teaEventCooldown = 26;
+  teaTimeTimer = 0;
+
+  weatherCooldown = 14;
+  weatherTimer = 0;
+  weatherMode = "none";
+  windDir = { x: 0, y: 0 };
 
   shakeTime = 0;
   shakePower = 0;
@@ -359,14 +486,15 @@ function resetGame() {
   bannerTimer = 0;
 
   snowWalls = [];
-  puddles = [];
   iceZones = [
-    { x: 250, y: 210, r: 52, life: 16, maxLife: 16 },
-    { x: 670, y: 390, r: 52, life: 16, maxLife: 16 }
+    { x: 250, y: 210, r: 52, life: 17, maxLife: 17 },
+    { x: 670, y: 390, r: 52, life: 17, maxLife: 17 }
   ];
   snowballs = [];
   decoys = [];
   mice = [];
+  foodItems = [];
+  boostItems = [];
   particles = [];
   spawnMouse(false);
 }
@@ -379,15 +507,15 @@ function startGame() {
   playTone(440, 0.15, "triangle", 0.08);
 }
 
-function finishGame(isWin) {
+function finishGame(reasonText) {
   state = "end";
   const t = TEXTS[currentLang];
   saveRecord(score);
   renderRecords();
-  document.getElementById("end-heading").textContent = isWin ? t.win : t.lose;
-  document.getElementById("end-summary").textContent = `${t.hudScore}: ${Math.floor(score)} · ${t.hudWave}: ${wave}/3`;
+  document.getElementById("end-heading").textContent = reasonText;
+  document.getElementById("end-summary").textContent = `${t.hudScore}: ${Math.floor(score)} · ${t.hudWave}: ${wave}`;
   document.getElementById("overlay-end").classList.add("visible");
-  playTone(isWin ? 660 : 180, 0.35, "sawtooth", 0.08);
+  playTone(180, 0.35, "sawtooth", 0.08);
 }
 
 document.getElementById("btn-play").addEventListener("click", startGame);
@@ -400,21 +528,13 @@ function isOnIce(x, y) {
   return false;
 }
 
-function isInPuddle(x, y) {
-  for (const p of puddles) {
-    if (Math.hypot(x - p.x, y - p.y) < p.r) return true;
-  }
-  return false;
-}
-
 function getWallTethers() {
   const links = [];
   for (let i = 0; i < snowWalls.length; i++) {
     for (let j = i + 1; j < snowWalls.length; j++) {
       const a = snowWalls[i];
       const b = snowWalls[j];
-      const d = Math.hypot(a.x - b.x, a.y - b.y);
-      if (d <= CONFIG.snow.tetherMaxDist) {
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= CONFIG.snow.tetherMaxDist) {
         links.push({ a, b });
       }
     }
@@ -433,13 +553,17 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 function update(dt) {
   const t = TEXTS[currentLang];
 
+  // Снежинки реагируют на направление ветра
+  const windVx = weatherMode === "wind" ? windDir.x * 230 : (weatherMode === "snowfall" ? -45 : -25);
+  const windVy = weatherMode === "wind" ? windDir.y * 230 : (weatherMode === "snowfall" ? 95 : 48);
+
   for (const sf of snowflakes) {
-    const speedFactor = blizzardPhase === "calm" ? 0.15 : (blizzardPhase === "gust" ? 2.6 : 1);
-    sf.x += windX * speedFactor * dt;
-    sf.y += sf.vy * speedFactor * dt;
+    sf.x += (sf.baseVx * 0.35 + windVx) * dt;
+    sf.y += (sf.baseVy * 0.35 + windVy) * dt;
     if (sf.x < 0) sf.x = scene.width;
     if (sf.x > scene.width) sf.x = 0;
-    if (sf.y > scene.height) { sf.y = 0; sf.x = Math.random() * scene.width; }
+    if (sf.y < 0) sf.y = scene.height;
+    if (sf.y > scene.height) sf.y = 0;
   }
 
   for (let i = particles.length - 1; i >= 0; i--) {
@@ -464,30 +588,40 @@ function update(dt) {
   if (bannerTimer > 0) bannerTimer -= dt;
   if (hero.dashCd > 0) hero.dashCd -= dt;
   if (hero.dashActive > 0) hero.dashActive -= dt;
-  if (hero.teaBuff > 0) hero.teaBuff -= dt;
+  if (hero.invulnTimer > 0) hero.invulnTimer -= dt;
+  if (hero.vigourTimer > 0) hero.vigourTimer -= dt;
+  if (hero.tripleShotTimer > 0) hero.tripleShotTimer -= dt;
+  if (firePit.emberTimer > 0) firePit.emberTimer -= dt;
 
-  // Динамика бурана: норма -> затишье перед ударом -> шквал
-  blizzardTimer -= dt;
-  if (blizzardPhase === "normal" && blizzardTimer <= 0) {
-    blizzardPhase = "calm";
-    blizzardTimer = 2.2;
-  } else if (blizzardPhase === "calm" && blizzardTimer <= 0) {
-    blizzardPhase = "gust";
-    blizzardTimer = 7.5;
-    windX = (Math.random() < 0.5 ? -1 : 1) * 95;
-    showBanner(t.blizzardWarn, 2.2);
-    playTone(190, 0.25, "sine", 0.06);
-  } else if (blizzardPhase === "gust" && blizzardTimer <= 0) {
-    blizzardPhase = "normal";
-    blizzardTimer = 19;
-    windX = -30;
+  // Таймеры ивентов: Время чаепития и Погода
+  if (teaTimeTimer > 0) {
+    teaTimeTimer -= dt;
+  } else {
+    teaEventCooldown -= dt;
+    if (teaEventCooldown <= 0) {
+      startTeaTimeEvent();
+    }
   }
 
-  const regenMult = blizzardPhase === "gust" ? 1.85 : 1;
-  snowResource = Math.min(CONFIG.snow.maxResource, snowResource + CONFIG.snow.regenPerSec * regenMult * dt);
-  score += 4 * dt;
+  if (weatherTimer > 0) {
+    weatherTimer -= dt;
+    if (weatherTimer <= 0) {
+      weatherMode = "none";
+      windDir = { x: 0, y: 0 };
+    }
+  } else {
+    weatherCooldown -= dt;
+    if (weatherCooldown <= 0) {
+      startWeatherEvent();
+    }
+  }
 
-  // Проверка дымохода и тяги камина (если застроили слишком плотно со всех сторон)
+  const isTeaTime = teaTimeTimer > 0;
+  const regenMult = weatherMode === "snowfall" ? 2.1 : (isTeaTime ? 1.4 : 1);
+  snowResource = Math.min(CONFIG.snow.maxResource, snowResource + CONFIG.snow.regenPerSec * regenMult * dt);
+  score += 5 * dt;
+
+  // Проверка тяги камина
   let nearWalls = 0;
   for (const w of snowWalls) {
     if (Math.hypot(w.x - firePit.x, w.y - firePit.y) < 105) nearWalls++;
@@ -495,59 +629,122 @@ function update(dt) {
   const wasSmoking = firePit.smoking;
   firePit.smoking = nearWalls >= 5;
   if (firePit.smoking && !wasSmoking) {
-    showBanner(t.smokeWarn, 2.5);
+    showBanner(t.smokeWarn, 2.4);
+  }
+  if (firePit.smoking && Math.random() < 0.35) {
+    particles.push({
+      x: firePit.x + (Math.random() - 0.5) * 24,
+      y: firePit.y - 12,
+      vx: (Math.random() - 0.5) * 20,
+      vy: -35 - Math.random() * 25,
+      r: 4 + Math.random() * 3,
+      color: "rgba(100, 116, 139, 0.45)",
+      life: 0.7
+    });
   }
 
-  // Таймер волн
+  // Бесконечные волны на рекорд
+  const currentWaveLen = CONFIG.waves.baseDuration + Math.min(20, wave * CONFIG.waves.stepDuration);
   waveTimer += dt;
-  if (wave === 1 && waveTimer > CONFIG.waves.wave1Duration) {
-    wave = 2;
+  if (waveTimer >= currentWaveLen) {
+    wave += 1;
     waveTimer = 0;
-    playTone(580, 0.2, "triangle");
-  } else if (wave === 2 && waveTimer > CONFIG.waves.wave2Duration) {
-    wave = 3;
-    waveTimer = 0;
-    spawnMouse(true);
-    triggerShake(7, 0.25);
-    playTone(220, 0.3, "sawtooth");
-  } else if (wave === 3 && waveTimer > CONFIG.waves.wave3Duration && mice.length === 0) {
-    finishGame(true);
-    return;
+    addScore(100 + wave * 20);
+    playTone(580, 0.2, "triangle", 0.08);
+    if (wave % CONFIG.waves.bossEveryWave === 0) {
+      spawnMouse(true);
+      showBanner(t.bossSpawn, 2.4);
+      triggerShake(7, 0.25);
+    }
   }
 
-  spawnTimer -= dt;
-  if (spawnTimer <= 0 && !(wave === 3 && waveTimer > CONFIG.waves.wave3Duration - 6)) {
-    spawnMouse(false);
-    spawnTimer = Math.max(1.3, 3.5 - wave * 0.65);
+  // Во время чаепития новые мыши не приходят
+  if (!isTeaTime) {
+    spawnTimer -= dt;
+    if (spawnTimer <= 0) {
+      spawnMouse(false);
+      spawnTimer = Math.max(0.85, 3.1 - wave * 0.22);
+    }
   }
 
-  // Пиала чая с баурсаками
-  teaTimer -= dt;
-  if (teaTimer <= 0 && !teaBonus) {
-    teaBonus = {
-      x: 130 + Math.random() * (scene.width - 260),
-      y: 100 + Math.random() * (scene.height - 200),
-      r: 16
-    };
-    teaTimer = CONFIG.waves.teaInterval;
+  // Спавн еды и бустов
+  foodTimer -= dt;
+  if (foodTimer <= 0) {
+    if (foodItems.length < 3) spawnFood();
+    foodTimer = CONFIG.waves.foodInterval;
   }
 
-  if (teaBonus && Math.hypot(hero.x - teaBonus.x, hero.y - teaBonus.y) < hero.size * 0.6 + teaBonus.r) {
-    firePit.hp = Math.min(firePit.maxHp, firePit.hp + CONFIG.waves.teaHeal);
-    hero.teaBuff = CONFIG.waves.teaBuffDuration;
-    addScore(50);
-    showBanner(t.teaPickup, 2.5);
-    spawnBurst(teaBonus.x, teaBonus.y, "#fde047", 14, 110);
-    teaBonus = null;
-    playTone(740, 0.18, "sine", 0.09);
+  boostTimer -= dt;
+  if (boostTimer <= 0) {
+    if (boostItems.length < 2) spawnBoost();
+    boostTimer = CONFIG.waves.boostInterval;
   }
 
-  // Движение Щелкунчика + рывок + скольжение
+  for (let i = foodItems.length - 1; i >= 0; i--) {
+    const f = foodItems[i];
+    f.life -= dt;
+    if (Math.hypot(hero.x - f.x, hero.y - f.y) < hero.size * 0.6 + f.r) {
+      if (f.kind === "baursak") {
+        hero.hp = Math.min(hero.maxHp, hero.hp + 25);
+        firePit.hp = Math.min(firePit.maxHp, firePit.hp + 20);
+        showBanner(t.foodBaursak, 2.3);
+      } else if (f.kind === "gingerbread") {
+        hero.hp = Math.min(hero.maxHp, hero.hp + 30);
+        hero.vigourTimer = 8;
+        showBanner(t.foodGinger, 2.3);
+      } else {
+        hero.hp = Math.min(hero.maxHp, hero.hp + 20);
+        firePit.hp = Math.min(firePit.maxHp, firePit.hp + 15);
+        snowResource = Math.min(CONFIG.snow.maxResource, snowResource + 25);
+        showBanner(t.foodMandarin, 2.3);
+      }
+      addScore(45);
+      spawnBurst(f.x, f.y, "#fde047", 12, 100);
+      playTone(720, 0.16, "sine", 0.08);
+      foodItems.splice(i, 1);
+      continue;
+    }
+    if (f.life <= 0) foodItems.splice(i, 1);
+  }
+
+  for (let i = boostItems.length - 1; i >= 0; i--) {
+    const b = boostItems[i];
+    b.life -= dt;
+    if (Math.hypot(hero.x - b.x, hero.y - b.y) < hero.size * 0.6 + b.r) {
+      if (b.kind === "triple") {
+        hero.tripleShotTimer = 9;
+        showBanner(t.boostTriple, 2.3);
+      } else if (b.kind === "vortex") {
+        snowResource = Math.min(CONFIG.snow.maxResource, snowResource + 45);
+        for (const m of mice) {
+          if (m.type !== "boss") {
+            const ang = Math.atan2(m.y - hero.y, m.x - hero.x);
+            m.vx += Math.cos(ang) * 260;
+            m.vy += Math.sin(ang) * 260;
+            m.stunTimer = Math.max(m.stunTimer, 1.2);
+          }
+        }
+        spawnBurst(hero.x, hero.y, "#38bdf8", 22, 180);
+        showBanner(t.boostVortex, 2.3);
+      } else {
+        firePit.emberTimer = 10;
+        showBanner(t.boostEmber, 2.3);
+      }
+      addScore(60);
+      playTone(820, 0.18, "triangle", 0.08);
+      boostItems.splice(i, 1);
+      continue;
+    }
+    if (b.life <= 0) boostItems.splice(i, 1);
+  }
+
+  // Движение Щелкунчика (с учётом ветра по/против движения)
   const { dx: ix, dy: iy } = Input.getMoveVector();
   const onIce = isOnIce(hero.x, hero.y);
-  const buffMult = hero.teaBuff > 0 ? 1.22 : 1;
-  const friction = onIce ? (hero.teaBuff > 0 ? 0.91 : CONFIG.hero.iceFriction) : CONFIG.hero.normalFriction;
-  const accel = (onIce ? hero.accel * 0.62 : hero.accel) * buffMult;
+  const buffMult = hero.vigourTimer > 0 ? 1.24 : 1;
+  const heroWind = (ix !== 0 || iy !== 0) ? getWindFactor(ix, iy) : 1;
+  const friction = onIce ? (hero.vigourTimer > 0 ? 0.91 : CONFIG.hero.iceFriction) : CONFIG.hero.normalFriction;
+  const accel = (onIce ? hero.accel * 0.62 : hero.accel) * buffMult * heroWind;
 
   hero.vx = (hero.vx + ix * accel * dt) * Math.pow(friction, dt * 60);
   hero.vy = (hero.vy + iy * accel * dt) * Math.pow(friction, dt * 60);
@@ -558,81 +755,62 @@ function update(dt) {
   hero.x = Math.max(pad, Math.min(scene.width - pad, hero.x));
   hero.y = Math.max(pad, Math.min(scene.height - pad, hero.y));
 
-  // Рывок сбивает мелких мышей при контакте
-  if (hero.dashActive > 0) {
-    for (const m of mice) {
-      if (!m.isBoss && Math.hypot(hero.x - m.x, hero.y - m.y) < hero.size * 0.7 + m.r) {
-        m.vx += hero.vx * 0.9;
-        m.vy += hero.vy * 0.9;
-        m.stunTimer = Math.max(m.stunTimer, 1.1);
-      }
-    }
-  }
-
   // Приманки
   for (let i = decoys.length - 1; i >= 0; i--) {
     const d = decoys[i];
     d.life -= dt;
     if (d.hp <= 0 || d.life <= 0) {
-      iceZones.push({ x: d.x, y: d.y, r: 58, life: 12, maxLife: 12 });
+      iceZones.push({ x: d.x, y: d.y, r: 58, life: 13, maxLife: 13 });
       spawnBurst(d.x, d.y, "#bae6fd", 14, 120);
       decoys.splice(i, 1);
     }
   }
 
-  // Таяние снежных кубов -> лужи -> лёд
+  // Таяние кубов у камина сразу в лёд (в холодный фронт тают медленнее)
+  const coldMeltMult = weatherMode === "cold" ? 0.52 : 1;
   for (let i = snowWalls.length - 1; i >= 0; i--) {
     const w = snowWalls[i];
     const dist = Math.hypot(w.x - firePit.x, w.y - firePit.y);
     const heat = Math.max(0, 1 - dist / CONFIG.firePit.heatRadius);
     const smokePenalty = firePit.smoking ? 0.65 : 1;
-    const meltRate = (3.5 + heat * 30 * smokePenalty) * dt;
+    const emberBonus = firePit.emberTimer > 0 ? 1.45 : 1;
+    const meltRate = (3.2 + heat * 28 * smokePenalty * emberBonus) * coldMeltMult * dt;
     w.hp -= meltRate;
 
     if (w.hp <= 0) {
       if (dist < CONFIG.firePit.iceRadius) {
-        puddles.push({ x: w.x, y: w.y, r: 36, life: CONFIG.snow.puddleLife });
+        const iceDur = weatherMode === "cold" ? CONFIG.snow.iceLife * 1.4 : CONFIG.snow.iceLife;
+        iceZones.push({ x: w.x, y: w.y, r: 42, life: iceDur, maxLife: iceDur });
+      } else {
+        snowResource = Math.min(CONFIG.snow.maxResource, snowResource + 6);
       }
       snowWalls.splice(i, 1);
     }
   }
 
-  for (let i = puddles.length - 1; i >= 0; i--) {
-    const p = puddles[i];
-    p.life -= dt;
-    if (p.life <= 0) {
-      iceZones.push({ x: p.x, y: p.y, r: p.r + 6, life: CONFIG.snow.iceLife, maxLife: CONFIG.snow.iceLife });
-      puddles.splice(i, 1);
-    }
-  }
-
+  const iceDecayMult = weatherMode === "cold" ? 0.55 : 1;
   for (let i = iceZones.length - 1; i >= 0; i--) {
-    iceZones[i].life -= dt;
+    iceZones[i].life -= dt * iceDecayMult;
     if (iceZones[i].life <= 0) iceZones.splice(i, 1);
   }
 
   const tethers = getWallTethers();
 
-  // Снежные комы: рикошет от кубов, ускорение от нитей, сбор льда и удары по мышам
+  // Снежные комы (ветер ускоряет по направлению и тормозит против)
   for (let i = snowballs.length - 1; i >= 0; i--) {
     const sb = snowballs[i];
     if (sb.slingshotCooldown > 0) sb.slingshotCooldown -= dt;
 
-    if (blizzardPhase === "gust") {
-      sb.vx += windX * 0.45 * dt;
-    }
-
-    sb.x += sb.vx * dt;
-    sb.y += sb.vy * dt;
+    const ballWind = getWindFactor(sb.vx, sb.vy);
+    sb.x += sb.vx * ballWind * dt;
+    sb.y += sb.vy * ballWind * dt;
     const onIceNow = isOnIce(sb.x, sb.y);
     sb.r = Math.min(sb.maxR, sb.r + (onIceNow ? 18 : 8) * dt);
     sb.life -= dt;
 
-    // Ускорение кома как из рогатки через морозную нить между кубами
     if (sb.slingshotCooldown <= 0) {
       for (const link of tethers) {
-        const d = distToSegment(sb.x, sb.y, link.a.x, link.a.y, link.b.x, link.b.y);
-        if (d < sb.r + 6) {
+        if (distToSegment(sb.x, sb.y, link.a.x, link.a.y, link.b.x, link.b.y) < sb.r + 6) {
           sb.vx *= 1.32;
           sb.vy *= 1.32;
           sb.bonusDmg += 18;
@@ -644,7 +822,6 @@ function update(dt) {
       }
     }
 
-    // Рикошет кома от снежного куба (если ком уже отошёл от героя)
     if (sb.bounces < 3) {
       for (const w of snowWalls) {
         const dx = sb.x - w.x;
@@ -659,7 +836,7 @@ function update(dt) {
             sb.vy = (sb.vy - 2 * dot * ny) * 1.12;
             sb.bonusDmg += 16;
             sb.bounces += 1;
-            w.hp -= 12;
+            w.hp -= 10;
             spawnBurst(sb.x, sb.y, "#ffffff", 8, 90);
             playTone(430, 0.08, "sine", 0.08);
             break;
@@ -668,30 +845,36 @@ function update(dt) {
       }
     }
 
-    // Столкновение кома с мышами
     for (let j = mice.length - 1; j >= 0; j--) {
       const m = mice[j];
       if (Math.hypot(sb.x - m.x, sb.y - m.y) < sb.r + m.r) {
         const onIceHit = isOnIce(m.x, m.y);
-        if (m.isBoss && onIceHit && sb.r >= 20) {
+        if (m.type === "boss" && onIceHit && sb.r >= 20) {
           m.stunTimer = 2.6;
           triggerShake(8, 0.22);
         }
 
-        const stunMult = m.stunTimer > 0 ? 2.5 : 1;
-        const dmg = (sb.r * 2.3 + sb.bonusDmg) * stunMult;
+        let shieldReduction = 1;
+        if (m.type === "shield" && m.stunTimer <= 0 && !onIceHit) {
+          const hitAngle = Math.atan2(sb.y - m.y, sb.x - m.x);
+          const diff = Math.abs(Math.atan2(Math.sin(hitAngle - m.facing), Math.cos(hitAngle - m.facing)));
+          if (diff < 1.1) shieldReduction = 0.35;
+        }
+
+        const stunMult = m.stunTimer > 0 ? 2.4 : 1;
+        const dmg = (sb.r * 2.3 + sb.bonusDmg) * stunMult * shieldReduction;
         m.hp -= dmg;
-        m.vx += sb.vx * (m.isBoss ? 0.15 : 0.75);
-        m.vy += sb.vy * (m.isBoss ? 0.15 : 0.75);
+        m.vx += sb.vx * (m.type === "boss" ? 0.15 : 0.78);
+        m.vy += sb.vy * (m.type === "boss" ? 0.15 : 0.78);
         sb.life -= 0.65;
 
         spawnBurst(m.x, m.y, "#e0f2fe", 9, 120);
         playTone(210, 0.08, "square", 0.06);
 
         if (m.hp <= 0) {
-          addScore(m.isBoss ? 350 : 25);
+          addScore(m.type === "boss" ? 400 : 28);
           snowResource = Math.min(CONFIG.snow.maxResource, snowResource + 12);
-          if (m.isBoss) triggerShake(10, 0.3);
+          if (m.type === "boss") triggerShake(10, 0.3);
           mice.splice(j, 1);
         }
       }
@@ -702,8 +885,7 @@ function update(dt) {
     }
   }
 
-  // Находим активного босса для приказов стае
-  const activeBoss = mice.find((m) => m.isBoss);
+  const activeBoss = mice.find((m) => m.type === "boss");
   if (activeBoss) {
     activeBoss.bossOrderTimer -= dt;
     if (activeBoss.bossOrderTimer <= 0) {
@@ -714,9 +896,19 @@ function update(dt) {
     }
   }
 
-  // Движение мышей, лужи (тушение факела), лёд (занос и столкновения друг с другом)
+  // Движение мышей (во время чаепития мыши замирают/пережидают и не атакуют!)
   for (let i = mice.length - 1; i >= 0; i--) {
     const m = mice[i];
+
+    if (firePit.emberTimer > 0 && Math.hypot(m.x - firePit.x, m.y - firePit.y) < firePit.r + 75) {
+      m.hp -= 24 * dt;
+      if (m.hp <= 0) {
+        addScore(25);
+        spawnBurst(m.x, m.y, "#fb923c", 8, 90);
+        mice.splice(i, 1);
+        continue;
+      }
+    }
 
     if (m.stunTimer > 0) {
       m.stunTimer -= dt;
@@ -727,18 +919,25 @@ function update(dt) {
       continue;
     }
 
-    // Лужа гасит факел мыши-поджигателя
-    if (m.hasTorch && isInPuddle(m.x, m.y)) {
-      m.hasTorch = false;
-      addScore(20);
-      spawnBurst(m.x, m.y, "#38bdf8", 10, 90);
-      playTone(540, 0.1, "sine", 0.07);
+    if (isTeaTime) {
+      m.vx *= Math.pow(0.85, dt * 60);
+      m.vy *= Math.pow(0.85, dt * 60);
+      m.x += m.vx * dt;
+      m.y += m.vy * dt;
+      continue;
     }
 
-    // Выбор цели: приманка или камин
+    const mouseIce = isOnIce(m.x, m.y);
+    if (m.type === "torch" && mouseIce) {
+      m.type = "normal";
+      addScore(20);
+      spawnBurst(m.x, m.y, "#38bdf8", 10, 90);
+    }
+
     let targetX = firePit.x;
     let targetY = firePit.y;
     let targetDecoy = null;
+
     for (const d of decoys) {
       if (Math.hypot(m.x - d.x, m.y - d.y) < 230) {
         targetX = d.x;
@@ -748,11 +947,13 @@ function update(dt) {
       }
     }
 
-    let angle = Math.atan2(targetY - m.y, targetX - m.x);
-    if (m.isFlanker && !targetDecoy) {
-      angle += m.flankDir * 0.42;
+    if (!targetDecoy && Math.hypot(m.x - hero.x, m.y - hero.y) < 135) {
+      targetX = hero.x;
+      targetY = hero.y;
     }
-    if (!m.isBoss && activeBoss) {
+
+    let angle = Math.atan2(targetY - m.y, targetX - m.x);
+    if (m.type !== "boss" && activeBoss) {
       if (activeBoss.bossOrder === "scatter") {
         angle += Math.sin(i * 1.7) * 0.65;
       } else if (activeBoss.bossOrder === "wedge") {
@@ -760,11 +961,16 @@ function update(dt) {
         angle = angle * 0.65 + toBoss * 0.35;
       }
     }
+    m.facing = angle;
 
-    const mouseIce = isOnIce(m.x, m.y);
-    const puddleSlow = isInPuddle(m.x, m.y) ? 0.62 : 1;
+    let drummerBoost = 1;
+    for (const other of mice) {
+      if (other !== m && other.type === "drummer" && Math.hypot(m.x - other.x, m.y - other.y) < 120) {
+        drummerBoost = 1.25;
+        break;
+      }
+    }
 
-    // Замедление о морозную нить между кубами
     let tetherSlow = 1;
     for (const link of tethers) {
       if (distToSegment(m.x, m.y, link.a.x, link.a.y, link.b.x, link.b.y) < m.r + 5) {
@@ -773,18 +979,35 @@ function update(dt) {
       }
     }
 
+    const dirX = Math.cos(angle);
+    const dirY = Math.sin(angle);
+    const mouseWind = getWindFactor(dirX, dirY);
     const steer = mouseIce ? 0.025 : 0.18;
-    const speedMult = (mouseIce ? 1.52 : 1) * puddleSlow * tetherSlow;
+    const speedMult = (mouseIce ? 1.52 : 1) * tetherSlow * drummerBoost * mouseWind;
 
-    const targetVx = Math.cos(angle) * m.speed * speedMult;
-    const targetVy = Math.sin(angle) * m.speed * speedMult;
+    const targetVx = dirX * m.speed * speedMult;
+    const targetVy = dirY * m.speed * speedMult;
     m.vx += (targetVx - m.vx) * steer;
     m.vy += (targetVy - m.vy) * steer;
+
+    if (m.type === "jumper") {
+      m.jumpCd -= dt;
+      if (m.jumpCd <= 0) {
+        for (const w of snowWalls) {
+          if (Math.hypot(m.x - w.x, m.y - w.y) < 55) {
+            m.x += dirX * 68;
+            m.y += dirY * 68;
+            m.jumpCd = 3.2;
+            spawnBurst(m.x, m.y, "#86efac", 7, 80);
+            break;
+          }
+        }
+      }
+    }
 
     const nextX = m.x + m.vx * dt;
     const nextY = m.y + m.vy * dt;
 
-    // Боулинг на льду: если мышь летит по льду и врезается в другую мышь
     if (mouseIce) {
       for (let j = i - 1; j >= 0; j--) {
         const other = mice[j];
@@ -809,31 +1032,75 @@ function update(dt) {
       const w = snowWalls[wIdx];
       if (Math.hypot(nextX - w.x, nextY - w.y) < m.r + w.size * 0.48) {
         blocked = true;
-        const dmg = m.isBoss ? 75 : (m.hasTorch ? 44 : 16);
-        w.hp -= dmg * dt;
+        const dmgToWall = m.type === "boss" ? 75 : (m.type === "torch" ? 45 : 18);
+        w.hp -= dmgToWall * dt;
+
+        if (m.type !== "boss") {
+          const pushAng = Math.atan2(m.y - w.y, m.x - w.x);
+          m.vx = Math.cos(pushAng) * 145;
+          m.vy = Math.sin(pushAng) * 145;
+          m.hp -= 5;
+          w.hp -= 8;
+          spawnBurst(w.x, w.y, "#ffffff", 5, 70);
+          if (m.hp <= 0) {
+            addScore(25);
+            mice.splice(i, 1);
+          }
+        }
+
         if (w.hp <= 0) {
-          puddles.push({ x: w.x, y: w.y, r: 34, life: CONFIG.snow.puddleLife });
+          const distToFire = Math.hypot(w.x - firePit.x, w.y - firePit.y);
+          if (distToFire < CONFIG.firePit.iceRadius) {
+            iceZones.push({ x: w.x, y: w.y, r: 40, life: CONFIG.snow.iceLife, maxLife: CONFIG.snow.iceLife });
+          }
           snowWalls.splice(wIdx, 1);
         }
         break;
       }
     }
 
-    if (!blocked) {
+    if (!blocked && mice[i] === m) {
       m.x = nextX;
       m.y = nextY;
     }
 
+    if (mice[i] !== m) continue;
+
+    if (Math.hypot(m.x - hero.x, m.y - hero.y) < m.r + hero.size * 0.5) {
+      if (hero.dashActive > 0 && m.type !== "boss") {
+        m.vx += hero.vx * 0.95;
+        m.vy += hero.vy * 0.95;
+        m.stunTimer = Math.max(m.stunTimer, 1.2);
+        m.hp -= 12;
+      } else if (hero.invulnTimer <= 0) {
+        const biteDmg = m.type === "boss" ? 22 : 12;
+        hero.hp -= biteDmg;
+        hero.invulnTimer = CONFIG.hero.invulnDuration;
+        const knockAng = Math.atan2(hero.y - m.y, hero.x - m.x);
+        hero.vx += Math.cos(knockAng) * 260;
+        hero.vy += Math.sin(knockAng) * 260;
+        triggerShake(6, 0.16);
+        spawnBurst(hero.x, hero.y, "#ef4444", 10, 120);
+        playTone(150, 0.14, "sawtooth", 0.08);
+
+        if (hero.hp <= 0) {
+          hero.hp = 0;
+          finishGame(t.loseHero);
+          return;
+        }
+      }
+    }
+
     if (targetDecoy && Math.hypot(m.x - targetDecoy.x, m.y - targetDecoy.y) < m.r + targetDecoy.r + 4) {
-      targetDecoy.hp -= (m.isBoss ? 40 : 18) * dt;
+      targetDecoy.hp -= (m.type === "boss" ? 40 : 18) * dt;
     }
 
     if (Math.hypot(m.x - firePit.x, m.y - firePit.y) < m.r + firePit.r) {
-      const dmgMult = firePit.smoking ? 1.3 : 1;
-      firePit.hp -= (m.isBoss ? 14 : 7) * dmgMult * dt;
+      const dmgMult = firePit.smoking ? 1.25 : 1;
+      firePit.hp -= (m.type === "boss" ? 14 : 7) * dmgMult * dt;
       if (firePit.hp <= 0) {
         firePit.hp = 0;
-        finishGame(false);
+        finishGame(t.loseHearth);
         return;
       }
     }
@@ -842,6 +1109,14 @@ function update(dt) {
 
 function drawBackground() {
   g.clearRect(0, 0, scene.width, scene.height);
+
+  if (weatherMode === "cold") {
+    g.fillStyle = "rgba(186, 230, 253, 0.28)";
+    g.fillRect(0, 0, scene.width, scene.height);
+  } else if (teaTimeTimer > 0) {
+    g.fillStyle = "rgba(254, 243, 199, 0.25)";
+    g.fillRect(0, 0, scene.width, scene.height);
+  }
 
   // Силуэт карагандинского террикона
   g.fillStyle = "rgba(148, 163, 184, 0.25)";
@@ -852,35 +1127,36 @@ function drawBackground() {
   g.closePath();
   g.fill();
 
-  // Тепло очага
-  const grad = g.createRadialGradient(firePit.x, firePit.y, 18, firePit.x, firePit.y, CONFIG.firePit.heatRadius);
-  grad.addColorStop(0, firePit.smoking ? "rgba(100, 116, 139, 0.28)" : "rgba(251, 146, 60, 0.26)");
+  const heatR = firePit.emberTimer > 0 ? CONFIG.firePit.heatRadius * 1.15 : CONFIG.firePit.heatRadius;
+  const grad = g.createRadialGradient(firePit.x, firePit.y, 18, firePit.x, firePit.y, heatR);
+  grad.addColorStop(0, firePit.emberTimer > 0 ? "rgba(239, 68, 68, 0.34)" : "rgba(251, 146, 60, 0.26)");
   grad.addColorStop(1, "rgba(251, 146, 60, 0)");
   g.fillStyle = grad;
   g.beginPath();
-  g.arc(firePit.x, firePit.y, CONFIG.firePit.heatRadius, 0, Math.PI * 2);
+  g.arc(firePit.x, firePit.y, heatR, 0, Math.PI * 2);
   g.fill();
+
+  // Направление ветра полосами на поле
+  if (weatherMode === "wind") {
+    g.strokeStyle = "rgba(56, 189, 248, 0.35)";
+    g.lineWidth = 2;
+    for (let y = 90; y < scene.height - 40; y += 95) {
+      g.beginPath();
+      g.moveTo(120, y);
+      g.lineTo(scene.width - 120, y);
+      g.stroke();
+    }
+  }
 }
 
 function renderScene() {
   g.save();
   if (shakeTime > 0) {
-    const ox = (Math.random() - 0.5) * shakePower * 2;
-    const oy = (Math.random() - 0.5) * shakePower * 2;
-    g.translate(ox, oy);
+    g.translate((Math.random() - 0.5) * shakePower * 2, (Math.random() - 0.5) * shakePower * 2);
   }
 
   drawBackground();
 
-  // Талые лужи
-  for (const p of puddles) {
-    g.beginPath();
-    g.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    g.fillStyle = "rgba(14, 165, 233, 0.32)";
-    g.fill();
-  }
-
-  // Лёд с трещинами при износе
   for (const ice of iceZones) {
     g.beginPath();
     g.arc(ice.x, ice.y, ice.r, 0, Math.PI * 2);
@@ -901,7 +1177,6 @@ function renderScene() {
     }
   }
 
-  // Морозные нити между кубами
   const tethers = getWallTethers();
   for (const link of tethers) {
     g.beginPath();
@@ -914,28 +1189,25 @@ function renderScene() {
     g.setLineDash([]);
   }
 
-  // Очаг / Камин
   g.beginPath();
   g.arc(firePit.x, firePit.y, firePit.r, 0, Math.PI * 2);
-  g.fillStyle = firePit.smoking ? "#64748b" : "#ea580c";
+  g.fillStyle = firePit.emberTimer > 0 ? "#dc2626" : "#ea580c";
   g.fill();
   g.beginPath();
   g.arc(firePit.x, firePit.y, firePit.r * 0.58, 0, Math.PI * 2);
   g.fillStyle = "#facc15";
   g.fill();
 
-  // Снежные кубы
   for (const w of snowWalls) {
-    const ratio = Math.max(0.32, w.hp / w.maxHp);
+    const ratio = Math.max(0.35, w.hp / w.maxHp);
     const sz = w.size * ratio;
     g.fillStyle = "#ffffff";
-    g.strokeStyle = "#64748b";
+    g.strokeStyle = "#38bdf8";
     g.lineWidth = 2;
     g.fillRect(w.x - sz * 0.5, w.y - sz * 0.5, sz, sz);
     g.strokeRect(w.x - sz * 0.5, w.y - sz * 0.5, sz, sz);
   }
 
-  // Снежные приманки
   for (const d of decoys) {
     g.beginPath();
     g.arc(d.x, d.y, d.r, 0, Math.PI * 2);
@@ -948,17 +1220,26 @@ function renderScene() {
     g.fillRect(d.x - 8, d.y - d.r - 4, 16, 5);
   }
 
-  // Бонус чая с баурсаками
-  if (teaBonus) {
+  for (const f of foodItems) {
     g.beginPath();
-    g.arc(teaBonus.x, teaBonus.y, teaBonus.r, 0, Math.PI * 2);
-    g.fillStyle = "#0284c7";
+    g.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+    g.fillStyle = f.kind === "baursak" ? "#f59e0b" : (f.kind === "gingerbread" ? "#b45309" : "#f97316");
     g.fill();
-    g.fillStyle = "#fde047";
-    g.fillRect(teaBonus.x - 6, teaBonus.y - 5, 12, 8);
+    g.strokeStyle = "#fef08a";
+    g.lineWidth = 2;
+    g.stroke();
   }
 
-  // Снежные комы
+  for (const b of boostItems) {
+    g.beginPath();
+    g.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    g.fillStyle = b.kind === "triple" ? "#0284c7" : (b.kind === "vortex" ? "#7c3aed" : "#dc2626");
+    g.fill();
+    g.strokeStyle = "#ffffff";
+    g.lineWidth = 2.5;
+    g.stroke();
+  }
+
   for (const sb of snowballs) {
     g.beginPath();
     g.arc(sb.x, sb.y, sb.r, 0, Math.PI * 2);
@@ -969,21 +1250,50 @@ function renderScene() {
     g.stroke();
   }
 
-  // Мыши и Мышиный король
+  const mouseColors = {
+    normal: "#475569",
+    torch: "#7c2d12",
+    jumper: "#15803d",
+    drummer: "#b45309",
+    shield: "#1d4ed8",
+    boss: "#581c87"
+  };
+
   for (const m of mice) {
+    if (m.type === "drummer") {
+      g.beginPath();
+      g.arc(m.x, m.y, 120, 0, Math.PI * 2);
+      g.strokeStyle = "rgba(245, 158, 11, 0.25)";
+      g.lineWidth = 1.5;
+      g.stroke();
+    }
+
     g.beginPath();
     g.arc(m.x, m.y, m.r, 0, Math.PI * 2);
-    g.fillStyle = m.isBoss ? "#581c87" : (m.isFlanker ? "#334155" : "#475569");
+    g.fillStyle = mouseColors[m.type] || "#475569";
     g.fill();
 
-    if (m.hasTorch) {
+    if (teaTimeTimer > 0) {
+      g.fillStyle = "#fef08a";
+      g.fillRect(m.x - 6, m.y - m.r - 8, 12, 4);
+    }
+
+    if (m.type === "torch") {
       g.beginPath();
       g.arc(m.x + 8, m.y - 8, 5, 0, Math.PI * 2);
       g.fillStyle = "#f97316";
       g.fill();
     }
 
-    if (m.isBoss) {
+    if (m.type === "shield") {
+      g.beginPath();
+      g.arc(m.x, m.y, m.r + 3, m.facing - 0.9, m.facing + 0.9);
+      g.strokeStyle = "#7dd3fc";
+      g.lineWidth = 4;
+      g.stroke();
+    }
+
+    if (m.type === "boss") {
       g.fillStyle = "#facc15";
       g.fillRect(m.x - 13, m.y - m.r - 8, 26, 6);
     }
@@ -997,13 +1307,13 @@ function renderScene() {
     }
   }
 
-  // Щелкунчик
-  g.fillStyle = hero.teaBuff > 0 ? "#0284c7" : "#1e3a8a";
-  g.fillRect(hero.x - hero.size * 0.5, hero.y - hero.size * 0.5, hero.size, hero.size);
-  g.fillStyle = "#dc2626";
-  g.fillRect(hero.x - hero.size * 0.4, hero.y - hero.size * 0.5 - 6, hero.size * 0.8, 6);
+  if (!(hero.invulnTimer > 0 && Math.floor(hero.invulnTimer * 18) % 2 === 0)) {
+    g.fillStyle = hero.vigourTimer > 0 ? "#0284c7" : "#1e3a8a";
+    g.fillRect(hero.x - hero.size * 0.5, hero.y - hero.size * 0.5, hero.size, hero.size);
+    g.fillStyle = "#dc2626";
+    g.fillRect(hero.x - hero.size * 0.4, hero.y - hero.size * 0.5 - 6, hero.size * 0.8, 6);
+  }
 
-  // Частицы
   for (const pt of particles) {
     g.beginPath();
     g.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2);
@@ -1011,8 +1321,7 @@ function renderScene() {
     g.fill();
   }
 
-  // Метель
-  g.fillStyle = "rgba(255, 255, 255, 0.78)";
+  g.fillStyle = "rgba(255, 255, 255, 0.8)";
   for (const sf of snowflakes) {
     g.beginPath();
     g.arc(sf.x, sf.y, sf.r, 0, Math.PI * 2);
@@ -1021,37 +1330,36 @@ function renderScene() {
 
   g.restore();
 
-  // Напряжённая красная рамка при низком HP очага
-  if (state === "play" && firePit.hp <= 25) {
+  if (state === "play" && (firePit.hp <= 25 || hero.hp <= 25)) {
     g.strokeStyle = "rgba(239, 68, 68, 0.55)";
     g.lineWidth = 10;
     g.strokeRect(5, 5, scene.width - 10, scene.height - 10);
   }
 
   const t = TEXTS[currentLang];
-  if (state === "play" && wave === 1 && waveTimer < 16) {
+  if (state === "play" && wave === 1 && waveTimer < 14) {
     g.fillStyle = "rgba(15, 23, 42, 0.75)";
     g.font = "600 13px sans-serif";
     g.fillText(t.tutHint, hero.x - 140, hero.y + 34);
   }
 
   g.fillStyle = "rgba(15, 23, 42, 0.84)";
-  g.fillRect(14, 14, 620, 36);
+  g.fillRect(14, 14, 710, 36);
   g.fillStyle = "#f8fafc";
   g.font = "700 14px sans-serif";
   const comboStr = combo > 1 ? ` (x${combo})` : "";
   g.fillText(
-    `${t.hudHp}: ${Math.ceil(firePit.hp)}%   |   ${t.hudSnow}: ${Math.floor(snowResource)}   |   ${t.hudWave}: ${wave}/3   |   ${t.hudScore}: ${Math.floor(score)}${comboStr}`,
-    26,
+    `${t.hudHearth}: ${Math.ceil(firePit.hp)}%  |  ${t.hudHero}: ${Math.ceil(hero.hp)}%  |  ${t.hudSnow}: ${Math.floor(snowResource)}  |  ${t.hudWave}: ${wave}  |  ${t.hudScore}: ${Math.floor(score)}${comboStr}`,
+    24,
     37
   );
 
   if (bannerTimer > 0) {
-    g.fillStyle = "#0284c7";
-    g.fillRect(scene.width * 0.5 - 190, 62, 380, 30);
+    g.fillStyle = teaTimeTimer > 0 ? "#d97706" : "#0284c7";
+    g.fillRect(scene.width * 0.5 - 235, 62, 470, 30);
     g.fillStyle = "#ffffff";
     g.font = "700 14px sans-serif";
-    g.fillText(bannerText, scene.width * 0.5 - 172, 82);
+    g.fillText(bannerText, scene.width * 0.5 - 215, 82);
   }
 }
 
