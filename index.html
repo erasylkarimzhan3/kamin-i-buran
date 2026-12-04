@@ -1,13 +1,59 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Камин и Буран</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <canvas id="game"></canvas>
-  <script type="module" src="js/main.js"></script>
+  <div class="wrapper">
+    <div class="top-bar">
+      <div class="title-box">
+        <span id="ui-title">Камин и Буран</span>
+        <small id="ui-easter">Караганда · Ночь Щелкунчика</small>
+      </div>
+      <div class="controls-bar">
+        <button id="sound-btn" class="pill-btn" type="button">🔊</button>
+        <button class="pill-btn lang-btn active" data-lang="ru" type="button">RU</button>
+        <button class="pill-btn lang-btn" data-lang="kz" type="button">KZ</button>
+        <button class="pill-btn lang-btn" data-lang="en" type="button">EN</button>
+      </div>
+    </div>
+
+    <div class="stage">
+      <canvas id="scene" width="920" height="600"></canvas>
+
+      <div id="overlay-start" class="overlay visible">
+        <h1 id="start-heading">Камин и Буран</h1>
+        <p id="start-desc">Защити очаг Щелкунчика от Мышиного короля: строй стены из снега, катай комы и используй лёд.</p>
+        <div class="legend-grid">
+          <div class="legend-item"><span>⌨️ WASD</span><small id="leg-move">Движение (на льду заносит)</small></div>
+          <div class="legend-item"><span>🖱️ ЛКМ</span><small id="leg-build">Построить снежную стену</small></div>
+          <div class="legend-item"><span>🖱️ ПКМ / Space</span><small id="leg-roll">Запустить снежный ком</small></div>
+          <div class="legend-item"><span>🔥💧❄️</span><small id="leg-melt">У камина снег тает в лёд</small></div>
+        </div>
+        <button id="btn-play" class="main-btn" type="button">Играть</button>
+        <div class="records-box">
+          <div id="rec-title" class="rec-header">Топ-5 рекордов:</div>
+          <ol id="records-list"></ol>
+        </div>
+      </div>
+
+      <div id="overlay-end" class="overlay">
+        <h1 id="end-heading">Победа!</h1>
+        <p id="end-summary">Очки: 0</p>
+        <div class="records-box">
+          <div id="end-rec-title" class="rec-header">Топ-5 рекордов:</div>
+          <ol id="end-records-list"></ol>
+        </div>
+        <button id="btn-restart" class="main-btn" type="button">Заново</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="js/config.js"></script>
+  <script src="js/input.js"></script>
+  <script src="js/main.js"></script>
 </body>
 </html>

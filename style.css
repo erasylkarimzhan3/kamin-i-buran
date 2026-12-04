@@ -1,14 +1,193 @@
-html, body {
-  margin: 0;
-  height: 100%;
-  background: #0b1020;
-  overflow: hidden;
+* {
+  box-sizing: border-box;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
-#game {
+body {
+  margin: 0;
+  background: #0f172a;
+  color: #f8fafc;
+  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100vh;
+  padding: 12px;
+}
+
+.wrapper {
+  width: 100%;
+  max-width: 926px;
+}
+
+.top-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.title-box {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+#ui-title {
+  font-size: 20px;
+  font-weight: 700;
+  color: #e2e8f0;
+}
+
+#ui-easter {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.controls-bar {
+  display: flex;
+  gap: 6px;
+}
+
+.pill-btn {
+  background: #1e293b;
+  color: #cbd5e1;
+  border: 1px solid #334155;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.15s;
+}
+
+.pill-btn:hover,
+.pill-btn.active {
+  background: #38bdf8;
+  color: #0f172a;
+  border-color: #38bdf8;
+}
+
+.stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 920 / 600;
+}
+
+#scene {
+  width: 100%;
+  height: 100%;
   display: block;
-  width: 100vw;
-  height: 100vh;
-  object-fit: contain;
+  background: #dce8f2;
+  border: 3px solid #334155;
+  border-radius: 12px;
+  cursor: crosshair;
   touch-action: none;
+}
+
+.overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.88);
+  border-radius: 12px;
+  display: none;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+  padding: 24px;
+  backdrop-filter: blur(4px);
+}
+
+.overlay.visible {
+  display: flex;
+}
+
+.overlay h1 {
+  margin: 0 0 8px;
+  font-size: 34px;
+  color: #f8fafc;
+}
+
+.overlay p {
+  margin: 0 0 18px;
+  max-width: 560px;
+  color: #cbd5e1;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.legend-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 20px;
+  width: 100%;
+  max-width: 540px;
+}
+
+.legend-item {
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.legend-item span {
+  font-weight: 700;
+  font-size: 14px;
+  color: #7dd3fc;
+}
+
+.legend-item small {
+  color: #cbd5e1;
+  font-size: 12px;
+}
+
+.main-btn {
+  background: #f97316;
+  color: #ffffff;
+  border: none;
+  border-radius: 10px;
+  padding: 12px 34px;
+  font-size: 18px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(249, 115, 22, 0.35);
+  transition: transform 0.12s, background 0.15s;
+}
+
+.main-btn:hover {
+  background: #ea580c;
+  transform: translateY(-1px);
+}
+
+.records-box {
+  margin-top: 16px;
+  background: rgba(30, 41, 59, 0.75);
+  border: 1px solid #334155;
+  border-radius: 8px;
+  padding: 8px 18px;
+  min-width: 220px;
+}
+
+.rec-header {
+  font-size: 13px;
+  font-weight: 700;
+  color: #94a3b8;
+  margin-bottom: 4px;
+}
+
+.records-box ol {
+  margin: 0;
+  padding-left: 20px;
+  text-align: left;
+  font-size: 13px;
+  color: #e2e8f0;
 }

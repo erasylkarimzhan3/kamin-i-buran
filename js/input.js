@@ -1,76 +1,67 @@
-import { CONFIG } from './config.js';
+const Input = {
+  pressed: {},
+  pointerX: 460,
+  pointerY: 0,
 
-const keys = {};
-let target = null;
-let stick = null;
+  init(canvas, callbacks = {}) {
+    window.addEventListener("keydown", (ev) => {
+      this.pressed[ev.code] = true;
+      if (ev.code === "Space" && callbacks.onSpace) {
+        callbacks.onSpace(ev);
+      }
+    });
 
-const canvas = document.getElementById('game');
+    window.addEventListener("keyup", (ev) => {
+      this.pressed[ev.code] = false;
+    });
 
-function toWorld(clientX, clientY) {
-  const r = canvas.getBoundingClientRect();
-  const scale = Math.min(r.width / CONFIG.width, r.height / CONFIG.height);
-  const offsetX = (r.width - CONFIG.width * scale) / 2;
-  const offsetY = (r.height - CONFIG.height * scale) / 2;
-  return {
-    x: (clientX - r.left - offsetX) / scale,
-    y: (clientY - r.top - offsetY) / scale,
-  };
-}
+    canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
 
-window.addEventListener('keydown', (e) => {
-  keys[e.code] = true;
-  target = null;
-});
-window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+    canvas.addEventListener("mousemove", (ev) => {
+      const pos = this.toCanvasCoords(canvas, ev);
+      this.pointerX = pos.x;
+      this.pointerY = pos.y;
+      if (callbacks.onMove) callbacks.onMove(pos.x, pos.y);
+    });
 
-canvas.addEventListener('pointerdown', (e) => {
-  if (e.pointerType === 'touch') {
-    stick = { startX: e.clientX, startY: e.clientY, dx: 0, dy: 0 };
-  } else {
-    target = toWorld(e.clientX, e.clientY);
-  }
-});
+    canvas.addEventListener("mousedown", (ev) => {
+      const pos = this.toCanvasCoords(canvas, ev);
+      this.pointerX = pos.x;
+      this.pointerY = pos.y;
+      if (callbacks.onMouseDown) callbacks.onMouseDown(ev.button, pos.x, pos.y);
+    });
 
-canvas.addEventListener('pointermove', (e) => {
-  if (stick && e.pointerType === 'touch') {
-    stick.dx = e.clientX - stick.startX;
-    stick.dy = e.clientY - stick.startY;
-  }
-});
+    canvas.addEventListener("touchstart", (ev) => {
+      if (!ev.touches.length) return;
+      const pos = this.toCanvasCoords(canvas, ev.touches[0]);
+      this.pointerX = pos.x;
+      this.pointerY = pos.y;
+      if (callbacks.onTouchStart) callbacks.onTouchStart(ev, pos.x, pos.y);
+    }, { passive: false });
+  },
 
-function endTouch() { stick = null; }
-canvas.addEventListener('pointerup', endTouch);
-canvas.addEventListener('pointercancel', endTouch);
+  toCanvasCoords(canvas, ev) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / rect.width;
+    const scaleY = canvas.height / rect.height;
+    return {
+      x: (ev.clientX - rect.left) * scaleX,
+      y: (ev.clientY - rect.top) * scaleY
+    };
+  },
 
-export function getMove(player) {
-  let x = 0;
-  let y = 0;
+  getMoveVector() {
+    let dx = 0;
+    let dy = 0;
+    if (this.pressed["KeyW"] || this.pressed["ArrowUp"]) dy -= 1;
+    if (this.pressed["KeyS"] || this.pressed["ArrowDown"]) dy += 1;
+    if (this.pressed["KeyA"] || this.pressed["ArrowLeft"]) dx -= 1;
+    if (this.pressed["KeyD"] || this.pressed["ArrowRight"]) dx += 1;
 
-  if (keys.KeyA || keys.ArrowLeft) x -= 1;
-  if (keys.KeyD || keys.ArrowRight) x += 1;
-  if (keys.KeyW || keys.ArrowUp) y -= 1;
-  if (keys.KeyS || keys.ArrowDown) y += 1;
-
-  if (stick) {
-    const len = Math.hypot(stick.dx, stick.dy);
-    if (len > 10) {
-      x = stick.dx / len;
-      y = stick.dy / len;
+    if (dx !== 0 && dy !== 0) {
+      dx *= Math.SQRT1_2;
+      dy *= Math.SQRT1_2;
     }
-  } else if (target && x === 0 && y === 0) {
-    const dx = target.x - player.x;
-    const dy = target.y - player.y;
-    const dist = Math.hypot(dx, dy);
-    if (dist < 6) {
-      target = null;
-    } else {
-      x = dx / dist;
-      y = dy / dist;
-    }
+    return { dx, dy };
   }
-
-  const len = Math.hypot(x, y);
-  if (len > 1) { x /= len; y /= len; }
-
-  return { x, y };
-}
+};
