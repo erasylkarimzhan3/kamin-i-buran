@@ -10,4 +10,11 @@ export const CONFIG = {
     radius: 36,
     meltRadius: 160, // докуда достаёт тепло, снег тут будет таять
   },
+
+  player: {
+    x: 300,
+    y: 400,
+    radius: 14,
+    speed: 170, // пикселей в секунду
+  },
 };
