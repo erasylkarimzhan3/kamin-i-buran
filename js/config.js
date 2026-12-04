@@ -4,37 +4,45 @@ const CONFIG = {
     height: 600
   },
   firePit: {
-    r: 44,
+    r: 42,
     maxHp: 100,
-    heatRadius: 260,
-    iceRadius: 240
+    heatRadius: 255,
+    iceRadius: 235
   },
   hero: {
     size: 26,
-    accel: 1450,
+    accel: 1520,
     normalFriction: 0.82,
-    iceFriction: 0.965
+    iceFriction: 0.968,
+    dashSpeed: 540,
+    dashCooldown: 2.2
   },
   snow: {
-    startResource: 110,
-    maxResource: 150,
-    regenPerSec: 9,
+    startResource: 120,
+    maxResource: 160,
+    regenPerSec: 10,
     wallCost: 15,
-    wallSize: 32,
-    wallHp: 100,
-    ballCost: 25,
-    ballSpeed: 260,
+    wallSize: 30,
+    wallHp: 105,
+    tetherMaxDist: 135,
+    ballCost: 22,
+    ballSpeed: 280,
     ballStartR: 12,
-    ballMaxR: 34,
-    ballLife: 2.6,
+    ballMaxR: 38,
+    ballLife: 3.1,
+    decoyCost: 30,
+    decoyHp: 90,
+    decoyLife: 9,
+    puddleLife: 3.2,
     iceLife: 18
   },
   waves: {
     wave1Duration: 45,
     wave2Duration: 55,
-    wave3Duration: 60,
-    teaInterval: 22,
-    teaHeal: 25
+    wave3Duration: 65,
+    teaInterval: 20,
+    teaHeal: 25,
+    teaBuffDuration: 8
   }
 };
 
@@ -42,11 +50,11 @@ const TEXTS = {
   ru: {
     title: "Камин и Буран",
     easter: "Караганда · Ночь Щелкунчика",
-    desc: "Защити очаг Щелкунчика от Мышиного короля: строй стены из снега, катай комы и используй лёд.",
-    legMove: "Движение (на льду заносит)",
-    legBuild: "ЛКМ: Построить снежную стену (-15 снега)",
-    legRoll: "ПКМ / Space: Катить снежный ком (-25 снега)",
-    legMelt: "У камина снег тает в лужу → на холоде в лёд",
+    desc: "Защити очаг Щелкунчика от Мышиного короля: связывай снежные кубы, катай рикошет-комы и лови врагов на льду.",
+    legMove: "WASD + Shift: движение и рывок (подкат на льду)",
+    legBuild: "ЛКМ: снежный куб (-15) · рядом дают морозную нить",
+    legRoll: "ПКМ / Space: ком (-22) · рикошет от кубов",
+    legMelt: "E: снежная приманка (-30) · лужи тушат факелы",
     play: "Играть",
     restart: "Заново",
     records: "Топ-5 рекордов:",
@@ -56,18 +64,21 @@ const TEXTS = {
     hudSnow: "Снег",
     hudWave: "Волна",
     hudScore: "Очки",
-    tutBuild: "ЛКМ — стена",
-    tutRoll: "Space / ПКМ — ком",
-    teaPickup: "Чай с баурсаками! +25 Очаг"
+    tutHint: "ЛКМ — куб | ПКМ — ком | Shift — рывок | E — приманка",
+    teaPickup: "Чай с баурсаками! +25 Очаг и Бодрость",
+    smokeWarn: "Камин коптит! Не застраивай вплотную",
+    blizzardWarn: "Шквал бурана! Снега больше, но ветер сносит",
+    bossScatter: "Приказ короля: Рассыпаться!",
+    bossWedge: "Приказ короля: Клин!"
   },
   kz: {
     title: "Ошақ пен Боран",
     easter: "Қарағанды · Шерткіш түні",
-    desc: "Шерткіштің ошағын Тышқан патшасынан қорға: қардан қабырға тұрғыз, қар кесегін домалат және мұзды пайдалан.",
-    legMove: "Қозғалыс (мұзда сырғанайды)",
-    legBuild: "СБТ: Қар қабырғасын салу (-15 қар)",
-    legRoll: "ОБТ / Space: Қар кесегін домалату (-25 қар)",
-    legMelt: "Ошақ жанында қар еріп, суықта мұзға айналады",
+    desc: "Шерткіштің ошағын Тышқан патшасынан қорға: қар текшелерін байланыстыр, рикошет-кесек домалат және мұзда ұста.",
+    legMove: "WASD + Shift: қозғалыс және серпін (мұзда сырғанау)",
+    legBuild: "СБТ: қар текшесі (-15) · жақын тұрса аяз жібі тартылады",
+    legRoll: "ОБТ / Space: қар кесегі (-22) · текшеден серпіледі",
+    legMelt: "E: қар тұлыбы (-30) · шалшық алауды өшіреді",
     play: "Ойнау",
     restart: "Қайта бастау",
     records: "Үздік 5 рекорд:",
@@ -77,18 +88,21 @@ const TEXTS = {
     hudSnow: "Қар",
     hudWave: "Толқын",
     hudScore: "Ұпай",
-    tutBuild: "СБТ — қабырға",
-    tutRoll: "Space / ОБТ — кесек",
-    teaPickup: "Бауырсақпен шай! +25 Ошақ"
+    tutHint: "СБТ — текше | ОБТ — кесек | Shift — серпін | E — тұлып",
+    teaPickup: "Бауырсақпен шай! +25 Ошақ және Сергектік",
+    smokeWarn: "Ошақ түтіндеп жатыр! Тым тығыз қоршама",
+    blizzardWarn: "Боран күшейді! Қар көбірек, жел соғады",
+    bossScatter: "Патша бұйрығы: Шашырау!",
+    bossWedge: "Патша бұйрығы: Сына!"
   },
   en: {
     title: "Hearth & Blizzard",
     easter: "Karaganda · Nutcracker Night",
-    desc: "Protect the Nutcracker's hearth from the Mouse King: build snow walls, roll snowballs, and use melting ice.",
-    legMove: "Move (slippery on ice)",
-    legBuild: "LMB: Build snow wall (-15 snow)",
-    legRoll: "RMB / Space: Roll snowball (-25 snow)",
-    legMelt: "Snow melts near fire into puddles → freezes into ice",
+    desc: "Defend the Nutcracker's hearth from the Mouse King: tether snow cubes, ricochet snowballs, and trap foes on ice.",
+    legMove: "WASD + Shift: move & dash (slides on ice)",
+    legBuild: "LMB: snow cube (-15) · nearby cubes form frost tethers",
+    legRoll: "RMB / Space: snowball (-22) · bounces off cubes",
+    legMelt: "E: snow decoy (-30) · puddles extinguish torches",
     play: "Play",
     restart: "Play Again",
     records: "Top 5 Scores:",
@@ -98,8 +112,11 @@ const TEXTS = {
     hudSnow: "Snow",
     hudWave: "Wave",
     hudScore: "Score",
-    tutBuild: "LMB — Wall",
-    tutRoll: "Space / RMB — Snowball",
-    teaPickup: "Tea & Baursaks! +25 Hearth"
+    tutHint: "LMB — Cube | RMB — Ball | Shift — Dash | E — Decoy",
+    teaPickup: "Tea & Baursaks! +25 Hearth & Vigour",
+    smokeWarn: "Hearth is smoking! Leave airflow gaps",
+    blizzardWarn: "Blizzard gust! Extra snow, strong wind",
+    bossScatter: "King's Order: Scatter!",
+    bossWedge: "King's Order: Wedge!"
   }
 };

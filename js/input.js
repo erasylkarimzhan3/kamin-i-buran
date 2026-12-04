@@ -6,9 +6,9 @@ const Input = {
   init(canvas, callbacks = {}) {
     window.addEventListener("keydown", (ev) => {
       this.pressed[ev.code] = true;
-      if (ev.code === "Space" && callbacks.onSpace) {
-        callbacks.onSpace(ev);
-      }
+      if (ev.code === "Space" && callbacks.onSpace) callbacks.onSpace(ev);
+      if ((ev.code === "ShiftLeft" || ev.code === "ShiftRight") && callbacks.onDash) callbacks.onDash(ev);
+      if (ev.code === "KeyE" && callbacks.onDecoy) callbacks.onDecoy(ev);
     });
 
     window.addEventListener("keyup", (ev) => {
