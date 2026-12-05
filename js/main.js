@@ -9,11 +9,18 @@ let soundOn = true;
 let audioCtx = null;
 let selectedStartLevel = 1;
 
+let bgmTimer = null;
+let bgmStep = 0;
+const bgmNotes = [261.63, 329.63, 392.0, 523.25, 392.0, 329.63, 293.66, 349.23];
+
 function playTone(freq, duration, type = "sine", vol = 0.08) {
   if (!soundOn) return;
   try {
     if (!audioCtx) {
       audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
     }
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
@@ -26,6 +33,39 @@ function playTone(freq, duration, type = "sine", vol = 0.08) {
     osc.start();
     osc.stop(audioCtx.currentTime + duration);
   } catch (e) {}
+}
+
+function playBgmStep() {
+  if (!soundOn || state !== "play") return;
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    const freq = bgmNotes[bgmStep % bgmNotes.length];
+    bgmStep += 1;
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+
+    gain.gain.setValueAtTime(0.001, audioCtx.currentTime);
+    gain.gain.linearRampToValueAtTime(0.022, audioCtx.currentTime + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0008, audioCtx.currentTime + 0.55);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.58);
+  } catch (e) {}
+}
+
+function startBgm() {
+  if (bgmTimer) clearInterval(bgmTimer);
+  bgmTimer = setInterval(playBgmStep, 600);
 }
 
 function getRecords() {
@@ -101,6 +141,7 @@ document.querySelectorAll(".lang-btn").forEach((btn) => {
 document.getElementById("sound-btn").addEventListener("click", (e) => {
   soundOn = !soundOn;
   e.target.textContent = soundOn ? "🔊" : "🔇";
+  if (soundOn) startBgm();
 });
 
 const firePit = {
@@ -466,6 +507,9 @@ function spawnMouse(isBoss = false) {
 }
 
 function setupLevel(lvlNum, keepScore = false) {
+  if (window.Input && typeof Input.clear === "function") {
+    Input.clear();
+  }
   currentLevel = lvlNum;
   const cfg = getLevelCfg();
 
@@ -532,9 +576,13 @@ function startCampaign(startLvl = 1) {
   document.getElementById("overlay-level-win").classList.remove("visible");
   document.getElementById("overlay-end").classList.remove("visible");
   playTone(440, 0.15, "triangle", 0.08);
+  startBgm();
 }
 
 function completeLevel() {
+  if (window.Input && typeof Input.clear === "function") {
+    Input.clear();
+  }
   const t = TEXTS[currentLang];
   addScore(150 * currentLevel);
 
@@ -551,6 +599,9 @@ function completeLevel() {
 }
 
 function finishGame(reasonText, isVictory = false) {
+  if (window.Input && typeof Input.clear === "function") {
+    Input.clear();
+  }
   state = "end";
   const t = TEXTS[currentLang];
   saveRecord(score);
@@ -691,7 +742,6 @@ function update(dt) {
     });
   }
 
-  // Прогресс волн внутри текущего уровня (от 1 до 5)
   waveTimer += dt;
   if (waveTimer >= cfg.waveDuration) {
     if (wave < cfg.waves) {
@@ -714,7 +764,6 @@ function update(dt) {
     }
   }
 
-  // Спавн мышей (на финале босс-уровня не спавним лишних, если время волн уже вышло и добиваем босса)
   const wavesDone = wave >= cfg.waves && waveTimer >= cfg.waveDuration;
   if (!isTeaTime && !wavesDone) {
     spawnTimer -= dt;
@@ -1164,14 +1213,52 @@ function update(dt) {
   }
 }
 
+function drawWindArrows() {
+  const angle = Math.atan2(windDir.y, windDir.x);
+  g.save();
+  g.strokeStyle = "rgba(2, 132, 199, 0.42)";
+  g.fillStyle = "rgba(2, 132, 199, 0.42)";
+  g.lineWidth = 2.2;
+
+  for (let gx = 150; gx <= scene.width - 150; gx += 205) {
+    for (let gy = 130; gy <= scene.height - 90; gy += 155) {
+      g.save();
+      g.translate(gx, gy);
+      g.rotate(angle);
+
+      g.beginPath();
+      g.moveTo(-22, 0);
+      g.lineTo(18, 0);
+      g.stroke();
+
+      g.beginPath();
+      g.moveTo(24, 0);
+      g.lineTo(12, -6);
+      g.lineTo(12, 6);
+      g.closePath();
+      g.fill();
+
+      g.restore();
+    }
+  }
+  g.restore();
+}
+
 function drawBackground() {
   g.clearRect(0, 0, scene.width, scene.height);
 
   if (weatherMode === "cold") {
-    g.fillStyle = "rgba(186, 230, 253, 0.28)";
+    g.fillStyle = "rgba(186, 230, 253, 0.34)";
+    g.fillRect(0, 0, scene.width, scene.height);
+
+    g.strokeStyle = "rgba(125, 211, 252, 0.72)";
+    g.lineWidth = 12;
+    g.strokeRect(6, 6, scene.width - 12, scene.height - 12);
+  } else if (weatherMode === "snowfall") {
+    g.fillStyle = "rgba(224, 242, 254, 0.26)";
     g.fillRect(0, 0, scene.width, scene.height);
   } else if (teaTimeTimer > 0) {
-    g.fillStyle = "rgba(254, 243, 199, 0.25)";
+    g.fillStyle = "rgba(254, 243, 199, 0.28)";
     g.fillRect(0, 0, scene.width, scene.height);
   }
 
@@ -1193,15 +1280,162 @@ function drawBackground() {
   g.fill();
 
   if (weatherMode === "wind") {
-    g.strokeStyle = "rgba(56, 189, 248, 0.35)";
+    drawWindArrows();
+  }
+}
+
+function drawFoodItem(f) {
+  g.save();
+  g.translate(f.x, f.y);
+
+  if (f.kind === "baursak") {
+    g.fillStyle = "#f59e0b";
+    g.strokeStyle = "#78350f";
     g.lineWidth = 2;
-    for (let y = 90; y < scene.height - 40; y += 95) {
+    g.beginPath();
+    g.ellipse(-6, 3, 8, 6, -0.25, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+
+    g.beginPath();
+    g.ellipse(4, 5, 7.5, 5.5, 0.2, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+
+    g.fillStyle = "#fef3c7";
+    g.fillRect(6, -10, 9, 9);
+    g.strokeRect(6, -10, 9, 9);
+    g.beginPath();
+    g.arc(16, -5.5, 3, -Math.PI * 0.5, Math.PI * 0.5);
+    g.stroke();
+  } else if (f.kind === "gingerbread") {
+    g.fillStyle = "#b45309";
+    g.strokeStyle = "#451a03";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.moveTo(0, -14);
+    g.lineTo(14, 0);
+    g.lineTo(0, 14);
+    g.lineTo(-14, 0);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    g.strokeStyle = "#fef08a";
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.moveTo(-6, 0);
+    g.lineTo(6, 0);
+    g.moveTo(0, -6);
+    g.lineTo(0, 6);
+    g.stroke();
+  } else {
+    g.fillStyle = "#f97316";
+    g.strokeStyle = "#9a3412";
+    g.lineWidth = 2;
+    g.beginPath();
+    g.arc(0, 2, 11, 0.15 * Math.PI, 1.15 * Math.PI);
+    g.closePath();
+    g.fill();
+    g.stroke();
+
+    g.fillStyle = "#22c55e";
+    g.strokeStyle = "#14532d";
+    g.beginPath();
+    g.ellipse(3, -9, 6, 3.2, -0.4, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+
+  g.restore();
+}
+
+function drawBoostItem(b) {
+  g.save();
+  g.translate(b.x, b.y);
+
+  if (b.kind === "triple") {
+    const offsets = [
+      [0, -7, 6],
+      [-7, 5, 5.5],
+      [7, 5, 5.5]
+    ];
+    for (const [ox, oy, r] of offsets) {
       g.beginPath();
-      g.moveTo(120, y);
-      g.lineTo(scene.width - 120, y);
+      g.arc(ox, oy, r, 0, Math.PI * 2);
+      g.fillStyle = "#ffffff";
+      g.fill();
+      g.strokeStyle = "#0284c7";
+      g.lineWidth = 2;
       g.stroke();
     }
+  } else if (b.kind === "vortex") {
+    g.strokeStyle = "#38bdf8";
+    g.lineWidth = 2.5;
+    for (let ring = 0; ring < 2; ring++) {
+      g.beginPath();
+      const baseR = ring === 0 ? 6 : 13;
+      g.arc(0, 0, baseR, ring * 1.4, ring * 1.4 + Math.PI * 1.35);
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(0, 0, 3, 0, Math.PI * 2);
+    g.fillStyle = "#e0f2fe";
+    g.fill();
+  } else {
+    const coals = [
+      { x: -7, y: 4, rx: 6.5, ry: 5, rot: -0.3 },
+      { x: 7, y: 4, rx: 6, ry: 4.8, rot: 0.35 },
+      { x: 0, y: -6, rx: 7, ry: 5.2, rot: 0.1 }
+    ];
+    for (const c of coals) {
+      g.save();
+      g.translate(c.x, c.y);
+      g.rotate(c.rot);
+      g.fillStyle = "#1e293b";
+      g.strokeStyle = "#f97316";
+      g.lineWidth = 2;
+      g.beginPath();
+      g.ellipse(0, 0, c.rx, c.ry, 0, 0, Math.PI * 2);
+      g.fill();
+      g.stroke();
+
+      g.fillStyle = "#fb923c";
+      g.beginPath();
+      g.arc(0, 0, 2, 0, Math.PI * 2);
+      g.fill();
+      g.restore();
+    }
   }
+
+  g.restore();
+}
+
+function drawDecoyItem(d) {
+  g.save();
+  g.translate(d.x, d.y);
+
+  g.strokeStyle = "#0284c7";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.moveTo(-14, 12);
+  g.lineTo(14, 12);
+  g.moveTo(0, -14);
+  g.lineTo(0, 14);
+  g.stroke();
+
+  g.beginPath();
+  g.arc(0, -1, 13, 0, Math.PI * 2);
+  g.fillStyle = "#f0f9ff";
+  g.fill();
+  g.strokeStyle = "#0369a1";
+  g.lineWidth = 2;
+  g.stroke();
+
+  g.fillStyle = "#dc2626";
+  g.fillRect(-10, -4, 20, 5);
+
+  g.restore();
 }
 
 function drawCrosshair() {
@@ -1305,35 +1539,15 @@ function renderScene() {
   }
 
   for (const d of decoys) {
-    g.beginPath();
-    g.arc(d.x, d.y, d.r, 0, Math.PI * 2);
-    g.fillStyle = "#e0f2fe";
-    g.fill();
-    g.strokeStyle = "#0284c7";
-    g.lineWidth = 2.5;
-    g.stroke();
-    g.fillStyle = "#dc2626";
-    g.fillRect(d.x - 8, d.y - d.r - 4, 16, 5);
+    drawDecoyItem(d);
   }
 
   for (const f of foodItems) {
-    g.beginPath();
-    g.arc(f.x, f.y, f.r, 0, Math.PI * 2);
-    g.fillStyle = f.kind === "baursak" ? "#f59e0b" : (f.kind === "gingerbread" ? "#b45309" : "#f97316");
-    g.fill();
-    g.strokeStyle = "#fef08a";
-    g.lineWidth = 2;
-    g.stroke();
+    drawFoodItem(f);
   }
 
   for (const b of boostItems) {
-    g.beginPath();
-    g.arc(b.x, b.y, b.r, 0, Math.PI * 2);
-    g.fillStyle = b.kind === "triple" ? "#0284c7" : (b.kind === "vortex" ? "#7c3aed" : "#dc2626");
-    g.fill();
-    g.strokeStyle = "#ffffff";
-    g.lineWidth = 2.5;
-    g.stroke();
+    drawBoostItem(b);
   }
 
   for (const sb of snowballs) {
@@ -1417,7 +1631,7 @@ function renderScene() {
     g.fill();
   }
 
-  g.fillStyle = "rgba(255, 255, 255, 0.8)";
+  g.fillStyle = "rgba(255, 255, 255, 0.85)";
   for (const sf of snowflakes) {
     g.beginPath();
     g.arc(sf.x, sf.y, sf.r, 0, Math.PI * 2);
