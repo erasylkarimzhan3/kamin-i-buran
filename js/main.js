@@ -7,6 +7,7 @@ scene.height = CONFIG.canvas.height;
 let currentLang = "ru";
 let soundOn = true;
 let audioCtx = null;
+let selectedStartLevel = 1;
 
 function playTone(freq, duration, type = "sine", vol = 0.08) {
   if (!soundOn) return;
@@ -53,6 +54,22 @@ function renderRecords() {
   document.getElementById("end-records-list").innerHTML = html;
 }
 
+function renderLevelButtons() {
+  const t = TEXTS[currentLang];
+  const container = document.getElementById("level-selector");
+  container.innerHTML = CONFIG.levels.map((lvl) => {
+    const activeClass = lvl.num === selectedStartLevel ? "active" : "";
+    return `<button type="button" class="lvl-btn ${activeClass}" data-lvl="${lvl.num}">${t.levelBtn} ${lvl.num}</button>`;
+  }).join("");
+
+  container.querySelectorAll(".lvl-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedStartLevel = Number(btn.dataset.lvl);
+      renderLevelButtons();
+    });
+  });
+}
+
 function applyLang(lang) {
   currentLang = lang;
   const t = TEXTS[lang];
@@ -65,9 +82,11 @@ function applyLang(lang) {
   document.getElementById("leg-roll").textContent = t.legRoll;
   document.getElementById("leg-melt").textContent = t.legMelt;
   document.getElementById("btn-play").textContent = t.play;
+  document.getElementById("btn-next-level").textContent = t.nextLevel;
   document.getElementById("btn-restart").textContent = t.restart;
   document.getElementById("rec-title").textContent = t.records;
   document.getElementById("end-rec-title").textContent = t.records;
+  renderLevelButtons();
   renderRecords();
 }
 
@@ -113,23 +132,24 @@ const hero = {
 };
 
 let state = "start";
+let currentLevel = 1;
 let snowResource = CONFIG.snow.startResource;
 let score = 0;
 let combo = 1;
 let comboTimer = 0;
 let wave = 1;
 let waveTimer = 0;
+let bossSpawnedInLevel = false;
 let spawnTimer = 0;
 let foodTimer = 8;
 let boostTimer = 13;
 
-// Ивенты: Время чаепития и погодные события (ветер по/против движения, снегопад, холодный фронт)
-let teaEventCooldown = CONFIG.waves.teaEventInterval;
+let teaEventCooldown = 25;
 let teaTimeTimer = 0;
 
-let weatherCooldown = CONFIG.waves.weatherEventInterval;
+let weatherCooldown = 18;
 let weatherTimer = 0;
-let weatherMode = "none"; // none | wind | snowfall | cold
+let weatherMode = "none";
 let windDir = { x: 0, y: 0 };
 
 let shakeTime = 0;
@@ -155,6 +175,10 @@ for (let i = 0; i < 80; i++) {
     baseVx: -22 - Math.random() * 25,
     baseVy: 35 + Math.random() * 50
   });
+}
+
+function getLevelCfg() {
+  return CONFIG.levels[currentLevel - 1] || CONFIG.levels[CONFIG.levels.length - 1];
 }
 
 function showBanner(text, duration = 2.6) {
@@ -189,24 +213,21 @@ function addScore(basePoints) {
   comboTimer = 4.2;
 }
 
-// Возвращает множитель ветра для объекта со скоростью (vx, vy):
-// > 1 — движение по ветру (ускорение), < 1 — против ветра (замедление)
 function getWindFactor(vx, vy) {
   if (weatherMode !== "wind") return 1;
   const speed = Math.hypot(vx, vy);
   if (speed < 1) return 1;
-  const dot = (vx / speed) * windDir.x + (vy / speed) * windDir.y; // от -1 до +1
-  return 1 + dot * 0.36; // от 0.64 (против ветра) до 1.36 (по ветру)
+  const dot = (vx / speed) * windDir.x + (vy / speed) * windDir.y;
+  return 1 + dot * 0.36;
 }
 
 function startTeaTimeEvent() {
   const t = TEXTS[currentLang];
-  teaTimeTimer = CONFIG.waves.teaEventDuration;
-  teaEventCooldown = CONFIG.waves.teaEventInterval;
+  const cfg = getLevelCfg();
+  teaTimeTimer = CONFIG.timers.teaEventDuration;
+  teaEventCooldown = cfg.teaInterval;
   showBanner(t.teaTimeStart, 2.8);
   playTone(660, 0.22, "triangle", 0.08);
-
-  // Выкладываем угощения на поле, чтобы герой мог спокойно собрать их пока мыши ждут
   for (let i = 0; i < 3; i++) {
     spawnFood();
   }
@@ -214,8 +235,9 @@ function startTeaTimeEvent() {
 
 function startWeatherEvent() {
   const t = TEXTS[currentLang];
-  weatherTimer = CONFIG.waves.weatherEventDuration;
-  weatherCooldown = CONFIG.waves.weatherEventInterval;
+  const cfg = getLevelCfg();
+  weatherTimer = CONFIG.timers.weatherEventDuration;
+  weatherCooldown = cfg.weatherInterval;
 
   const roll = Math.random();
   if (roll < 0.52) {
@@ -399,6 +421,7 @@ function spawnBoost() {
 }
 
 function spawnMouse(isBoss = false) {
+  const cfg = getLevelCfg();
   const side = Math.floor(Math.random() * 4);
   let x = 0;
   let y = 0;
@@ -410,22 +433,18 @@ function spawnMouse(isBoss = false) {
   let type = "normal";
   if (isBoss) {
     type = "boss";
-  } else {
-    const r = Math.random();
-    if (wave >= 2 && r < 0.22) type = "torch";
-    else if (wave >= 2 && r < 0.42) type = "jumper";
-    else if (wave >= 3 && r < 0.60) type = "drummer";
-    else if (wave >= 3 && r < 0.76) type = "shield";
+  } else if (cfg.allowedTypes.length > 0 && Math.random() < cfg.specialChance) {
+    type = cfg.allowedTypes[Math.floor(Math.random() * cfg.allowedTypes.length)];
   }
 
-  const waveScale = 1 + (wave - 1) * 0.08;
+  const levelScale = 1 + (currentLevel - 1) * 0.14;
   const stats = {
-    normal:  { r: 13, hp: 26 * waveScale, speed: 54 + Math.min(28, wave * 2.5) },
-    torch:   { r: 13, hp: 36 * waveScale, speed: 58 + Math.min(24, wave * 2) },
-    jumper:  { r: 11, hp: 22 * waveScale, speed: 66 + Math.min(28, wave * 2.5) },
-    drummer: { r: 14, hp: 34 * waveScale, speed: 46 + Math.min(20, wave * 1.8) },
-    shield:  { r: 15, hp: 48 * waveScale, speed: 44 + Math.min(18, wave * 1.6) },
-    boss:    { r: 30, hp: 280 + wave * 45, speed: 36 }
+    normal:  { r: 13, hp: 18, speed: 52 + currentLevel * 3 },
+    torch:   { r: 13, hp: 85 * levelScale, speed: 56 + currentLevel * 2 },
+    jumper:  { r: 12, hp: 72 * levelScale, speed: 64 + currentLevel * 2.5 },
+    drummer: { r: 14, hp: 95 * levelScale, speed: 46 + currentLevel * 2 },
+    shield:  { r: 15, hp: 125 * levelScale, speed: 44 + currentLevel * 1.8 },
+    boss:    { r: 30, hp: 380 + currentLevel * 90, speed: 36 }
   }[type];
 
   mice.push({
@@ -446,8 +465,11 @@ function spawnMouse(isBoss = false) {
   });
 }
 
-function resetGame() {
-  firePit.hp = firePit.maxHp;
+function setupLevel(lvlNum, keepScore = false) {
+  currentLevel = lvlNum;
+  const cfg = getLevelCfg();
+
+  firePit.hp = Math.min(firePit.maxHp, keepScore ? Math.max(65, firePit.hp + 25) : firePit.maxHp);
   firePit.smoking = false;
   firePit.emberTimer = 0;
 
@@ -455,7 +477,7 @@ function resetGame() {
   hero.y = scene.height * 0.5 + 110;
   hero.vx = 0;
   hero.vy = 0;
-  hero.hp = hero.maxHp;
+  hero.hp = Math.min(hero.maxHp, keepScore ? Math.max(70, hero.hp + 25) : hero.maxHp);
   hero.dashCd = 0;
   hero.dashActive = 0;
   hero.invulnTimer = 0;
@@ -463,19 +485,23 @@ function resetGame() {
   hero.tripleShotTimer = 0;
 
   snowResource = CONFIG.snow.startResource;
-  score = 0;
-  combo = 1;
-  comboTimer = 0;
+  if (!keepScore) {
+    score = 0;
+    combo = 1;
+    comboTimer = 0;
+  }
+
   wave = 1;
   waveTimer = 0;
-  spawnTimer = 1.0;
+  bossSpawnedInLevel = false;
+  spawnTimer = 0.9;
   foodTimer = 7;
-  boostTimer = 12;
+  boostTimer = 11;
 
-  teaEventCooldown = 26;
+  teaEventCooldown = cfg.teaInterval;
   teaTimeTimer = 0;
 
-  weatherCooldown = 14;
+  weatherCooldown = cfg.weatherInterval;
   weatherTimer = 0;
   weatherMode = "none";
   windDir = { x: 0, y: 0 };
@@ -499,27 +525,50 @@ function resetGame() {
   spawnMouse(false);
 }
 
-function startGame() {
-  resetGame();
+function startCampaign(startLvl = 1) {
+  setupLevel(startLvl, false);
   state = "play";
   document.getElementById("overlay-start").classList.remove("visible");
+  document.getElementById("overlay-level-win").classList.remove("visible");
   document.getElementById("overlay-end").classList.remove("visible");
   playTone(440, 0.15, "triangle", 0.08);
 }
 
-function finishGame(reasonText) {
+function completeLevel() {
+  const t = TEXTS[currentLang];
+  addScore(150 * currentLevel);
+
+  if (currentLevel >= CONFIG.levels.length) {
+    finishGame(t.gameWinTitle, true);
+    return;
+  }
+
+  state = "level-win";
+  document.getElementById("lvl-win-heading").textContent = `${t.lvlWinTitle} (${currentLevel}/5)`;
+  document.getElementById("lvl-win-summary").textContent = `${t.lvlWinSub} · ${t.hudScore}: ${Math.floor(score)}`;
+  document.getElementById("overlay-level-win").classList.add("visible");
+  playTone(660, 0.25, "triangle", 0.09);
+}
+
+function finishGame(reasonText, isVictory = false) {
   state = "end";
   const t = TEXTS[currentLang];
   saveRecord(score);
   renderRecords();
   document.getElementById("end-heading").textContent = reasonText;
-  document.getElementById("end-summary").textContent = `${t.hudScore}: ${Math.floor(score)} · ${t.hudWave}: ${wave}`;
+  document.getElementById("end-summary").textContent = `${t.hudScore}: ${Math.floor(score)} · ${t.hudLevel}: ${currentLevel}/5`;
   document.getElementById("overlay-end").classList.add("visible");
-  playTone(180, 0.35, "sawtooth", 0.08);
+  playTone(isVictory ? 740 : 180, 0.35, isVictory ? "triangle" : "sawtooth", 0.08);
 }
 
-document.getElementById("btn-play").addEventListener("click", startGame);
-document.getElementById("btn-restart").addEventListener("click", startGame);
+document.getElementById("btn-play").addEventListener("click", () => startCampaign(selectedStartLevel));
+document.getElementById("btn-next-level").addEventListener("click", () => {
+  setupLevel(currentLevel + 1, true);
+  state = "play";
+  document.getElementById("overlay-level-win").classList.remove("visible");
+  playTone(500, 0.16, "triangle", 0.08);
+});
+document.getElementById("btn-restart").addEventListener("click", () => startCampaign(1));
 
 function isOnIce(x, y) {
   for (const ice of iceZones) {
@@ -553,7 +602,6 @@ function distToSegment(px, py, x1, y1, x2, y2) {
 function update(dt) {
   const t = TEXTS[currentLang];
 
-  // Снежинки реагируют на направление ветра
   const windVx = weatherMode === "wind" ? windDir.x * 230 : (weatherMode === "snowfall" ? -45 : -25);
   const windVy = weatherMode === "wind" ? windDir.y * 230 : (weatherMode === "snowfall" ? 95 : 48);
 
@@ -581,6 +629,8 @@ function update(dt) {
 
   if (state !== "play") return;
 
+  const cfg = getLevelCfg();
+
   if (comboTimer > 0) {
     comboTimer -= dt;
     if (comboTimer <= 0) combo = 1;
@@ -593,7 +643,6 @@ function update(dt) {
   if (hero.tripleShotTimer > 0) hero.tripleShotTimer -= dt;
   if (firePit.emberTimer > 0) firePit.emberTimer -= dt;
 
-  // Таймеры ивентов: Время чаепития и Погода
   if (teaTimeTimer > 0) {
     teaTimeTimer -= dt;
   } else {
@@ -609,7 +658,7 @@ function update(dt) {
       weatherMode = "none";
       windDir = { x: 0, y: 0 };
     }
-  } else {
+  } else if (cfg.weatherInterval < 900) {
     weatherCooldown -= dt;
     if (weatherCooldown <= 0) {
       startWeatherEvent();
@@ -618,10 +667,9 @@ function update(dt) {
 
   const isTeaTime = teaTimeTimer > 0;
   const regenMult = weatherMode === "snowfall" ? 2.1 : (isTeaTime ? 1.4 : 1);
-  snowResource = Math.min(CONFIG.snow.maxResource, snowResource + CONFIG.snow.regenPerSec * regenMult * dt);
+  snowResource = Math.min(CONFIG.snow.maxResource, snowResource + cfg.snowRegen * regenMult * dt);
   score += 5 * dt;
 
-  // Проверка тяги камина
   let nearWalls = 0;
   for (const w of snowWalls) {
     if (Math.hypot(w.x - firePit.x, w.y - firePit.y) < 105) nearWalls++;
@@ -643,41 +691,51 @@ function update(dt) {
     });
   }
 
-  // Бесконечные волны на рекорд
-  const currentWaveLen = CONFIG.waves.baseDuration + Math.min(20, wave * CONFIG.waves.stepDuration);
+  // Прогресс волн внутри текущего уровня (от 1 до 5)
   waveTimer += dt;
-  if (waveTimer >= currentWaveLen) {
-    wave += 1;
-    waveTimer = 0;
-    addScore(100 + wave * 20);
-    playTone(580, 0.2, "triangle", 0.08);
-    if (wave % CONFIG.waves.bossEveryWave === 0) {
-      spawnMouse(true);
-      showBanner(t.bossSpawn, 2.4);
-      triggerShake(7, 0.25);
+  if (waveTimer >= cfg.waveDuration) {
+    if (wave < cfg.waves) {
+      wave += 1;
+      waveTimer = 0;
+      addScore(80 + currentLevel * 20);
+      playTone(580, 0.2, "triangle", 0.08);
+      if (wave === cfg.waves && cfg.hasBoss && !bossSpawnedInLevel) {
+        bossSpawnedInLevel = true;
+        spawnMouse(true);
+        showBanner(t.bossSpawn, 2.5);
+        triggerShake(7, 0.25);
+      }
+    } else {
+      const bossAlive = mice.some((m) => m.type === "boss");
+      if (!bossAlive) {
+        completeLevel();
+        return;
+      }
     }
   }
 
-  // Во время чаепития новые мыши не приходят
-  if (!isTeaTime) {
+  // Спавн мышей (на финале босс-уровня не спавним лишних, если время волн уже вышло и добиваем босса)
+  const wavesDone = wave >= cfg.waves && waveTimer >= cfg.waveDuration;
+  if (!isTeaTime && !wavesDone) {
     spawnTimer -= dt;
     if (spawnTimer <= 0) {
-      spawnMouse(false);
-      spawnTimer = Math.max(0.85, 3.1 - wave * 0.22);
+      for (let k = 0; k < cfg.packSize; k++) {
+        spawnMouse(false);
+      }
+      spawnTimer = cfg.spawnInterval;
     }
   }
 
-  // Спавн еды и бустов
   foodTimer -= dt;
   if (foodTimer <= 0) {
     if (foodItems.length < 3) spawnFood();
-    foodTimer = CONFIG.waves.foodInterval;
+    foodTimer = CONFIG.timers.foodInterval;
   }
 
   boostTimer -= dt;
   if (boostTimer <= 0) {
     if (boostItems.length < 2) spawnBoost();
-    boostTimer = CONFIG.waves.boostInterval;
+    boostTimer = CONFIG.timers.boostInterval;
   }
 
   for (let i = foodItems.length - 1; i >= 0; i--) {
@@ -738,7 +796,6 @@ function update(dt) {
     if (b.life <= 0) boostItems.splice(i, 1);
   }
 
-  // Движение Щелкунчика (с учётом ветра по/против движения)
   const { dx: ix, dy: iy } = Input.getMoveVector();
   const onIce = isOnIce(hero.x, hero.y);
   const buffMult = hero.vigourTimer > 0 ? 1.24 : 1;
@@ -755,7 +812,6 @@ function update(dt) {
   hero.x = Math.max(pad, Math.min(scene.width - pad, hero.x));
   hero.y = Math.max(pad, Math.min(scene.height - pad, hero.y));
 
-  // Приманки
   for (let i = decoys.length - 1; i >= 0; i--) {
     const d = decoys[i];
     d.life -= dt;
@@ -766,7 +822,6 @@ function update(dt) {
     }
   }
 
-  // Таяние кубов у камина сразу в лёд (в холодный фронт тают медленнее)
   const coldMeltMult = weatherMode === "cold" ? 0.52 : 1;
   for (let i = snowWalls.length - 1; i >= 0; i--) {
     const w = snowWalls[i];
@@ -796,7 +851,6 @@ function update(dt) {
 
   const tethers = getWallTethers();
 
-  // Снежные комы (ветер ускоряет по направлению и тормозит против)
   for (let i = snowballs.length - 1; i >= 0; i--) {
     const sb = snowballs[i];
     if (sb.slingshotCooldown > 0) sb.slingshotCooldown -= dt;
@@ -854,25 +908,29 @@ function update(dt) {
           triggerShake(8, 0.22);
         }
 
-        let shieldReduction = 1;
-        if (m.type === "shield" && m.stunTimer <= 0 && !onIceHit) {
-          const hitAngle = Math.atan2(sb.y - m.y, sb.x - m.x);
-          const diff = Math.abs(Math.atan2(Math.sin(hitAngle - m.facing), Math.cos(hitAngle - m.facing)));
-          if (diff < 1.1) shieldReduction = 0.35;
+        if (m.type === "normal") {
+          m.hp = 0;
+        } else {
+          let shieldReduction = 1;
+          if (m.type === "shield" && m.stunTimer <= 0 && !onIceHit) {
+            const hitAngle = Math.atan2(sb.y - m.y, sb.x - m.x);
+            const diff = Math.abs(Math.atan2(Math.sin(hitAngle - m.facing), Math.cos(hitAngle - m.facing)));
+            if (diff < 1.1) shieldReduction = 0.25;
+          }
+          const stunMult = m.stunTimer > 0 ? 2.2 : 1;
+          const dmg = (sb.r * 1.35 + sb.bonusDmg * 0.75) * stunMult * shieldReduction;
+          m.hp -= dmg;
         }
 
-        const stunMult = m.stunTimer > 0 ? 2.4 : 1;
-        const dmg = (sb.r * 2.3 + sb.bonusDmg) * stunMult * shieldReduction;
-        m.hp -= dmg;
-        m.vx += sb.vx * (m.type === "boss" ? 0.15 : 0.78);
-        m.vy += sb.vy * (m.type === "boss" ? 0.15 : 0.78);
+        m.vx += sb.vx * (m.type === "boss" ? 0.12 : 0.72);
+        m.vy += sb.vy * (m.type === "boss" ? 0.12 : 0.72);
         sb.life -= 0.65;
 
         spawnBurst(m.x, m.y, "#e0f2fe", 9, 120);
         playTone(210, 0.08, "square", 0.06);
 
         if (m.hp <= 0) {
-          addScore(m.type === "boss" ? 400 : 28);
+          addScore(m.type === "boss" ? 400 : (m.type === "normal" ? 20 : 45));
           snowResource = Math.min(CONFIG.snow.maxResource, snowResource + 12);
           if (m.type === "boss") triggerShake(10, 0.3);
           mice.splice(j, 1);
@@ -896,7 +954,6 @@ function update(dt) {
     }
   }
 
-  // Движение мышей (во время чаепития мыши замирают/пережидают и не атакуют!)
   for (let i = mice.length - 1; i >= 0; i--) {
     const m = mice[i];
 
@@ -1039,11 +1096,11 @@ function update(dt) {
           const pushAng = Math.atan2(m.y - w.y, m.x - w.x);
           m.vx = Math.cos(pushAng) * 145;
           m.vy = Math.sin(pushAng) * 145;
-          m.hp -= 5;
+          m.hp -= 4;
           w.hp -= 8;
           spawnBurst(w.x, w.y, "#ffffff", 5, 70);
           if (m.hp <= 0) {
-            addScore(25);
+            addScore(20);
             mice.splice(i, 1);
           }
         }
@@ -1085,7 +1142,7 @@ function update(dt) {
 
         if (hero.hp <= 0) {
           hero.hp = 0;
-          finishGame(t.loseHero);
+          finishGame(t.loseHero, false);
           return;
         }
       }
@@ -1100,7 +1157,7 @@ function update(dt) {
       firePit.hp -= (m.type === "boss" ? 14 : 7) * dmgMult * dt;
       if (firePit.hp <= 0) {
         firePit.hp = 0;
-        finishGame(t.loseHearth);
+        finishGame(t.loseHearth, false);
         return;
       }
     }
@@ -1118,7 +1175,6 @@ function drawBackground() {
     g.fillRect(0, 0, scene.width, scene.height);
   }
 
-  // Силуэт карагандинского террикона
   g.fillStyle = "rgba(148, 163, 184, 0.25)";
   g.beginPath();
   g.moveTo(40, scene.height);
@@ -1136,7 +1192,6 @@ function drawBackground() {
   g.arc(firePit.x, firePit.y, heatR, 0, Math.PI * 2);
   g.fill();
 
-  // Направление ветра полосами на поле
   if (weatherMode === "wind") {
     g.strokeStyle = "rgba(56, 189, 248, 0.35)";
     g.lineWidth = 2;
@@ -1146,6 +1201,47 @@ function drawBackground() {
       g.lineTo(scene.width - 120, y);
       g.stroke();
     }
+  }
+}
+
+function drawCrosshair() {
+  if (state !== "play") return;
+  const cx = hero.aimX;
+  const cy = hero.aimY;
+  const r = 11;
+
+  g.beginPath();
+  g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.strokeStyle = "#000000";
+  g.lineWidth = 4;
+  g.stroke();
+
+  g.beginPath();
+  g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.strokeStyle = "#ffffff";
+  g.lineWidth = 1.5;
+  g.stroke();
+
+  const ticks = [
+    [cx - r - 5, cy, cx - r + 4, cy],
+    [cx + r - 4, cy, cx + r + 5, cy],
+    [cx, cy - r - 5, cx, cy - r + 4],
+    [cx, cy + r - 4, cx, cy + r + 5]
+  ];
+  for (const [x1, y1, x2, y2] of ticks) {
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.lineTo(x2, y2);
+    g.strokeStyle = "#000000";
+    g.lineWidth = 4;
+    g.stroke();
+
+    g.beginPath();
+    g.moveTo(x1, y1);
+    g.lineTo(x2, y2);
+    g.strokeStyle = "#facc15";
+    g.lineWidth = 1.6;
+    g.stroke();
   }
 }
 
@@ -1328,6 +1424,8 @@ function renderScene() {
     g.fill();
   }
 
+  drawCrosshair();
+
   g.restore();
 
   if (state === "play" && (firePit.hp <= 25 || hero.hp <= 25)) {
@@ -1337,19 +1435,20 @@ function renderScene() {
   }
 
   const t = TEXTS[currentLang];
-  if (state === "play" && wave === 1 && waveTimer < 14) {
+  const cfg = getLevelCfg();
+  if (state === "play" && currentLevel === 1 && waveTimer < 14) {
     g.fillStyle = "rgba(15, 23, 42, 0.75)";
     g.font = "600 13px sans-serif";
     g.fillText(t.tutHint, hero.x - 140, hero.y + 34);
   }
 
   g.fillStyle = "rgba(15, 23, 42, 0.84)";
-  g.fillRect(14, 14, 710, 36);
+  g.fillRect(14, 14, 790, 36);
   g.fillStyle = "#f8fafc";
   g.font = "700 14px sans-serif";
   const comboStr = combo > 1 ? ` (x${combo})` : "";
   g.fillText(
-    `${t.hudHearth}: ${Math.ceil(firePit.hp)}%  |  ${t.hudHero}: ${Math.ceil(hero.hp)}%  |  ${t.hudSnow}: ${Math.floor(snowResource)}  |  ${t.hudWave}: ${wave}  |  ${t.hudScore}: ${Math.floor(score)}${comboStr}`,
+    `${t.hudLevel}: ${currentLevel}/5  |  ${t.hudWave}: ${wave}/${cfg.waves}  |  ${t.hudHearth}: ${Math.ceil(firePit.hp)}%  |  ${t.hudHero}: ${Math.ceil(hero.hp)}%  |  ${t.hudSnow}: ${Math.floor(snowResource)}  |  ${t.hudScore}: ${Math.floor(score)}${comboStr}`,
     24,
     37
   );

@@ -26,18 +26,25 @@
 
       <div id="overlay-start" class="overlay visible">
         <h1 id="start-heading">Камин и Буран</h1>
-        <p id="start-desc">Бесконечная защита очага на рекорд: строй пружинящие стены, катай рикошет-комы, лови ивенты, еду и бусты.</p>
+        <p id="start-desc">Пройди 5 уровней обороны очага с нарастающей сложностью: строй пружинящие стены, катай рикошет-комы, лови ивенты и побеждай Мышиного короля.</p>
         <div class="legend-grid">
           <div class="legend-item"><span>⌨️ WASD + Shift</span><small id="leg-move">Движение и рывок (учитывай ветер и лёд!)</small></div>
           <div class="legend-item"><span>🖱️ ЛКМ</span><small id="leg-build">Куб снега (-15) · у камина тает сразу в лёд</small></div>
-          <div class="legend-item"><span>🖱️ ПКМ / Space</span><small id="leg-roll">Снежный ком (-22) · по ветру быстрее, против — медленнее</small></div>
+          <div class="legend-item"><span>🖱️ ПКМ / Space</span><small id="leg-roll">Ком (-22) · серые мыши с 1 удара, остальные живучие</small></div>
           <div class="legend-item"><span>🍵🌬️ E</span><small id="leg-melt">Время чаепития, сдвиги погоды · E — приманка</small></div>
         </div>
+        <div id="level-selector" class="level-selector"></div>
         <button id="btn-play" class="main-btn" type="button">Играть</button>
         <div class="records-box">
           <div id="rec-title" class="rec-header">Топ-5 рекордов:</div>
           <ol id="records-list"></ol>
         </div>
+      </div>
+
+      <div id="overlay-level-win" class="overlay">
+        <h1 id="lvl-win-heading">Уровень пройден!</h1>
+        <p id="lvl-win-summary">Очаг спасён!</p>
+        <button id="btn-next-level" class="main-btn" type="button">Следующий уровень</button>
       </div>
 
       <div id="overlay-end" class="overlay">
