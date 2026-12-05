@@ -2,64 +2,87 @@
 <html lang="ru">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Камин и Буран</title>
-  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="wrapper">
-    <div class="top-bar">
-      <div class="title-box">
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
         <span id="ui-title">Камин и Буран</span>
-        <small id="ui-easter">Караганда · Ночь Щелкунчика</small>
+        <span id="ui-easter" class="easter"></span>
       </div>
-      <div class="controls-bar">
-        <button id="sound-btn" class="pill-btn" type="button">🔊</button>
-        <button class="pill-btn lang-btn active" data-lang="ru" type="button">RU</button>
-        <button class="pill-btn lang-btn" data-lang="kz" type="button">KZ</button>
-        <button class="pill-btn lang-btn" data-lang="en" type="button">EN</button>
+      <div class="controls">
+        <button type="button" class="lang-btn active" data-lang="ru">RU</button>
+        <button type="button" class="lang-btn" data-lang="en">EN</button>
+        <button id="sound-btn" type="button" aria-label="Sound">🔊</button>
       </div>
-    </div>
+    </header>
 
-    <div class="stage">
-      <canvas id="scene" width="920" height="600"></canvas>
+    <main class="stage-wrap">
+      <canvas id="scene"></canvas>
 
       <div id="overlay-start" class="overlay visible">
-        <h1 id="start-heading">Камин и Буран</h1>
-        <p id="start-desc">Пройди 5 уровней обороны очага с нарастающей сложностью: строй пружинящие стены, катай рикошет-комы, лови ивенты и побеждай Мышиного короля.</p>
-        <div class="legend-grid">
-          <div class="legend-item"><span>⌨️ WASD + Shift</span><small id="leg-move">Движение и рывок (учитывай ветер и лёд!)</small></div>
-          <div class="legend-item"><span>🖱️ ЛКМ</span><small id="leg-build">Куб снега (-15) · у камина тает сразу в лёд</small></div>
-          <div class="legend-item"><span>🖱️ ПКМ / Space</span><small id="leg-roll">Ком (-22) · серые мыши с 1 удара, остальные живучие</small></div>
-          <div class="legend-item"><span>🍵🌬️ E</span><small id="leg-melt">Время чаепития, сдвиги погоды · E — приманка</small></div>
+        <div class="panel">
+          <h1 id="start-heading">Камин и Буран</h1>
+          <p id="start-desc"></p>
+
+          <div id="level-selector" class="level-selector"></div>
+
+          <ul class="legend">
+            <li><span id="leg-move"></span></li>
+            <li><span id="leg-build"></span></li>
+            <li><span id="leg-roll"></span></li>
+            <li><span id="leg-melt"></span></li>
+          </ul>
+
+          <button id="btn-play" type="button" class="primary-btn">Играть</button>
+
+          <div class="records-box">
+            <h3 id="rec-title">Рекорды</h3>
+            <ol id="records-list"></ol>
+          </div>
         </div>
-        <div id="level-selector" class="level-selector"></div>
-        <button id="btn-play" class="main-btn" type="button">Играть</button>
-        <div class="records-box">
-          <div id="rec-title" class="rec-header">Топ-5 рекордов:</div>
-          <ol id="records-list"></ol>
+      </div>
+
+      <div id="overlay-pause" class="overlay">
+        <div class="panel">
+          <h2 id="pause-heading">Пауза</h2>
+          <p id="pause-sub">Нажми Esc, чтобы продолжить.</p>
+          <div class="pause-actions">
+            <button id="btn-resume" type="button" class="primary-btn">Продолжить</button>
+            <button id="btn-pause-restart" type="button">Перезапустить уровень</button>
+            <button id="btn-pause-menu" type="button">В меню</button>
+          </div>
         </div>
       </div>
 
       <div id="overlay-level-win" class="overlay">
-        <h1 id="lvl-win-heading">Уровень пройден!</h1>
-        <p id="lvl-win-summary">Очаг спасён!</p>
-        <button id="btn-next-level" class="main-btn" type="button">Следующий уровень</button>
+        <div class="panel">
+          <h2 id="lvl-win-heading">Уровень пройден!</h2>
+          <p id="lvl-win-summary"></p>
+          <button id="btn-next-level" type="button" class="primary-btn">Следующий уровень</button>
+        </div>
       </div>
 
       <div id="overlay-end" class="overlay">
-        <h1 id="end-heading">Игра окончена!</h1>
-        <p id="end-summary">Очки: 0</p>
-        <div class="records-box">
-          <div id="end-rec-title" class="rec-header">Топ-5 рекордов:</div>
-          <ol id="end-records-list"></ol>
+        <div class="panel">
+          <h2 id="end-heading">Конец игры</h2>
+          <p id="end-summary"></p>
+          <button id="btn-restart" type="button" class="primary-btn">Сыграть снова</button>
+
+          <div class="records-box">
+            <h3 id="end-rec-title">Рекорды</h3>
+            <ol id="end-records-list"></ol>
+          </div>
         </div>
-        <button id="btn-restart" class="main-btn" type="button">Заново</button>
       </div>
-    </div>
+    </main>
   </div>
 
   <script src="js/config.js"></script>
+  <script src="js/texts.js"></script>
   <script src="js/input.js"></script>
   <script src="js/main.js"></script>
 </body>

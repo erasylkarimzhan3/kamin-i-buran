@@ -126,6 +126,18 @@ function applyLang(lang) {
   document.getElementById("btn-restart").textContent = t.restart;
   document.getElementById("rec-title").textContent = t.records;
   document.getElementById("end-rec-title").textContent = t.records;
+
+  const pauseHeading = document.getElementById("pause-heading");
+  if (pauseHeading) pauseHeading.textContent = t.pauseTitle || (lang === "en" ? "Paused" : "Пауза");
+  const pauseSub = document.getElementById("pause-sub");
+  if (pauseSub) pauseSub.textContent = t.pauseSub || (lang === "en" ? "Press Esc to resume." : "Нажми Esc, чтобы продолжить.");
+  const btnResume = document.getElementById("btn-resume");
+  if (btnResume) btnResume.textContent = t.resume || (lang === "en" ? "Resume" : "Продолжить");
+  const btnPauseRestart = document.getElementById("btn-pause-restart");
+  if (btnPauseRestart) btnPauseRestart.textContent = t.restartLevel || (lang === "en" ? "Restart Level" : "Перезапустить уровень");
+  const btnPauseMenu = document.getElementById("btn-pause-menu");
+  if (btnPauseMenu) btnPauseMenu.textContent = t.toMenu || (lang === "en" ? "Main Menu" : "В меню");
+
   renderLevelButtons();
   renderRecords();
 }
@@ -573,11 +585,80 @@ function startCampaign(startLvl = 1) {
   setupLevel(startLvl, false);
   state = "play";
   document.getElementById("overlay-start").classList.remove("visible");
+  const overlayPause = document.getElementById("overlay-pause");
+  if (overlayPause) overlayPause.classList.remove("visible");
   document.getElementById("overlay-level-win").classList.remove("visible");
   document.getElementById("overlay-end").classList.remove("visible");
   playTone(440, 0.15, "triangle", 0.08);
   startBgm();
 }
+
+function setPaused(paused) {
+  const overlayPause = document.getElementById("overlay-pause");
+  if (!overlayPause) return;
+
+  if (paused && state === "play") {
+    if (window.Input && typeof Input.clear === "function") {
+      Input.clear();
+    }
+    state = "pause";
+    overlayPause.classList.add("visible");
+  } else if (!paused && state === "pause") {
+    if (window.Input && typeof Input.clear === "function") {
+      Input.clear();
+    }
+    state = "play";
+    overlayPause.classList.remove("visible");
+  }
+}
+
+function togglePause() {
+  if (state === "play") {
+    setPaused(true);
+  } else if (state === "pause") {
+    setPaused(false);
+  }
+}
+
+const btnResume = document.getElementById("btn-resume");
+if (btnResume) {
+  btnResume.addEventListener("click", () => setPaused(false));
+}
+
+const btnPauseRestart = document.getElementById("btn-pause-restart");
+if (btnPauseRestart) {
+  btnPauseRestart.addEventListener("click", () => {
+    const overlayPause = document.getElementById("overlay-pause");
+    if (overlayPause) overlayPause.classList.remove("visible");
+    setupLevel(currentLevel, false);
+    state = "play";
+    if (soundOn) startBgm();
+  });
+}
+
+const btnPauseMenu = document.getElementById("btn-pause-menu");
+if (btnPauseMenu) {
+  btnPauseMenu.addEventListener("click", () => {
+    if (window.Input && typeof Input.clear === "function") {
+      Input.clear();
+    }
+    const overlayPause = document.getElementById("overlay-pause");
+    if (overlayPause) overlayPause.classList.remove("visible");
+    document.getElementById("overlay-level-win").classList.remove("visible");
+    document.getElementById("overlay-end").classList.remove("visible");
+    state = "start";
+    document.getElementById("overlay-start").classList.add("visible");
+  });
+}
+
+window.addEventListener("keydown", (ev) => {
+  if (ev.key === "Escape") {
+    if (state === "play" || state === "pause") {
+      ev.preventDefault();
+      togglePause();
+    }
+  }
+});
 
 function completeLevel() {
   if (window.Input && typeof Input.clear === "function") {
