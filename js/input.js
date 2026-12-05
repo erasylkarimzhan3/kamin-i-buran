@@ -1,67 +1,96 @@
-const Input = {
-  pressed: {},
-  pointerX: 460,
-  pointerY: 0,
+const Input = (() => {
+  const keys = Object.create(null);
+  let callbacks = {};
 
-  init(canvas, callbacks = {}) {
+  function clearKeys() {
+    for (const k of Object.keys(keys)) {
+      keys[k] = false;
+    }
+  }
+
+  function getCanvasCoords(canvas, clientX, clientY) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = canvas.width / (rect.width || 1);
+    const scaleY = canvas.height / (rect.height || 1);
+    return {
+      x: (clientX - rect.left) * scaleX,
+      y: (clientY - rect.top) * scaleY
+    };
+  }
+
+  function init(canvas, cbs = {}) {
+    callbacks = cbs;
+
     window.addEventListener("keydown", (ev) => {
-      this.pressed[ev.code] = true;
-      if (ev.code === "Space" && callbacks.onSpace) callbacks.onSpace(ev);
-      if ((ev.code === "ShiftLeft" || ev.code === "ShiftRight") && callbacks.onDash) callbacks.onDash(ev);
-      if (ev.code === "KeyE" && callbacks.onDecoy) callbacks.onDecoy(ev);
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(ev.code)) {
+        ev.preventDefault();
+      }
+      keys[ev.code] = true;
+
+      if (ev.code === "Space" && typeof callbacks.onSpace === "function") {
+        callbacks.onSpace(ev);
+      } else if ((ev.code === "ShiftLeft" || ev.code === "ShiftRight") && typeof callbacks.onDash === "function") {
+        callbacks.onDash(ev);
+      } else if (ev.code === "KeyE" && typeof callbacks.onDecoy === "function") {
+        callbacks.onDecoy(ev);
+      }
     });
 
     window.addEventListener("keyup", (ev) => {
-      this.pressed[ev.code] = false;
+      keys[ev.code] = false;
     });
 
-    canvas.addEventListener("contextmenu", (ev) => ev.preventDefault());
+    window.addEventListener("blur", clearKeys);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) clearKeys();
+    });
+
+    canvas.addEventListener("contextmenu", (ev) => {
+      ev.preventDefault();
+    });
 
     canvas.addEventListener("mousemove", (ev) => {
-      const pos = this.toCanvasCoords(canvas, ev);
-      this.pointerX = pos.x;
-      this.pointerY = pos.y;
-      if (callbacks.onMove) callbacks.onMove(pos.x, pos.y);
+      if (typeof callbacks.onMove === "function") {
+        const pt = getCanvasCoords(canvas, ev.clientX, ev.clientY);
+        callbacks.onMove(pt.x, pt.y);
+      }
     });
 
     canvas.addEventListener("mousedown", (ev) => {
-      const pos = this.toCanvasCoords(canvas, ev);
-      this.pointerX = pos.x;
-      this.pointerY = pos.y;
-      if (callbacks.onMouseDown) callbacks.onMouseDown(ev.button, pos.x, pos.y);
+      if (typeof callbacks.onMouseDown === "function") {
+        const pt = getCanvasCoords(canvas, ev.clientX, ev.clientY);
+        callbacks.onMouseDown(ev.button, pt.x, pt.y);
+      }
     });
 
     canvas.addEventListener("touchstart", (ev) => {
-      if (!ev.touches.length) return;
-      const pos = this.toCanvasCoords(canvas, ev.touches[0]);
-      this.pointerX = pos.x;
-      this.pointerY = pos.y;
-      if (callbacks.onTouchStart) callbacks.onTouchStart(ev, pos.x, pos.y);
+      if (ev.touches.length > 0 && typeof callbacks.onTouchStart === "function") {
+        const touch = ev.touches[0];
+        const pt = getCanvasCoords(canvas, touch.clientX, touch.clientY);
+        callbacks.onTouchStart(ev, pt.x, pt.y);
+      }
     }, { passive: false });
-  },
+  }
 
-  toCanvasCoords(canvas, ev) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    return {
-      x: (ev.clientX - rect.left) * scaleX,
-      y: (ev.clientY - rect.top) * scaleY
-    };
-  },
-
-  getMoveVector() {
+  function getMoveVector() {
     let dx = 0;
     let dy = 0;
-    if (this.pressed["KeyW"] || this.pressed["ArrowUp"]) dy -= 1;
-    if (this.pressed["KeyS"] || this.pressed["ArrowDown"]) dy += 1;
-    if (this.pressed["KeyA"] || this.pressed["ArrowLeft"]) dx -= 1;
-    if (this.pressed["KeyD"] || this.pressed["ArrowRight"]) dx += 1;
+    if (keys["KeyA"] || keys["ArrowLeft"]) dx -= 1;
+    if (keys["KeyD"] || keys["ArrowRight"]) dx += 1;
+    if (keys["KeyW"] || keys["ArrowUp"]) dy -= 1;
+    if (keys["KeyS"] || keys["ArrowDown"]) dy += 1;
 
     if (dx !== 0 && dy !== 0) {
-      dx *= Math.SQRT1_2;
-      dy *= Math.SQRT1_2;
+      const inv = 1 / Math.SQRT2;
+      dx *= inv;
+      dy *= inv;
     }
     return { dx, dy };
   }
-};
+
+  return {
+    init,
+    getMoveVector,
+    clear: clearKeys
+  };
+})();
